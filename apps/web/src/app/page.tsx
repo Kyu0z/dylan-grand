@@ -71,7 +71,7 @@ const faqs = [
 ];
 
 export default function HomePage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { rooms, loading, failed, reload } = useRooms();
   const router = useRouter();
   const [checkin, setCheckin] = useState(addDays(dayISO(), 14));
@@ -308,6 +308,7 @@ export default function HomePage() {
                 {faq === i && <p className="body-copy pb-6">{t(item.answer)}</p>}
               </div>
             ))}
+            <Link href="/booking-policy" className="line-link mt-5 inline-flex">{locale === 'vi' ? 'CHÍNH SÁCH ĐẶT PHÒNG' : 'VIEW BOOKING POLICY'}</Link>
           </div>
         </div>
       </section>

@@ -268,9 +268,8 @@ function Pricing() {
     o.open({ title: r ? L('Edit special rate', 'Sửa giá đặc biệt') : L('Create special rate', 'Tạo giá đặc biệt'), fields, inclusiveEnd: true, pricingPreview: true, detail: L('Set a nightly price for every selected date. Special rates replace base and weekend prices.', 'Đặt giá mỗi đêm cho toàn bộ khoảng ngày. Giá đặc biệt thay thế giá cơ bản và cuối tuần.'), run: v => o.api(r ? `/admin/pricing/special-rates/${pathId(r.id)}` : '/admin/pricing/special-rates', { method: r ? 'PATCH' : 'POST', body: own(v, fields) }) });
   };
   const editPlan = (r: Row) => {
-    const flexible = r.code === 'FLEXIBLE';
-    const fields = [field('discountPercent', 'Room discount (%)', 'Giảm giá phòng (%)', { kind: 'number', min: 0, max: 99, initial: num(r.discountPercent) }), ...(flexible ? [field('freeCancellationHours', 'Free cancellation before check-in (hours)', 'Miễn phí hủy trước nhận phòng (giờ)', { kind: 'number', min: 0, max: 8760, required: false, initial: r.freeCancellationHours == null ? '' : num(r.freeCancellationHours) }), field('lateFee', 'Late cancellation fee', 'Phí hủy muộn', { kind: 'select', choices: feeOptions, initial: str(r.lateFee) }), field('noShowFee', 'No-show fee', 'Phí không đến', { kind: 'select', choices: feeOptions, initial: str(r.noShowFee) })] : [field('active', 'Active', 'Hoạt động', { kind: 'check', required: false, initial: Boolean(r.active) })])];
-    o.action(L('Edit rate plan', 'Sửa gói giá'), `/admin/pricing/rate-plans/${pathId(r.code)}`, 'PATCH', fields, v => ({ discountPercent: Number(v.discountPercent), freeCancellationHours: flexible && v.freeCancellationHours !== '' ? Number(v.freeCancellationHours) : null, lateFee: flexible ? v.lateFee : 'FULL', noShowFee: flexible ? v.noShowFee : 'FULL', active: flexible || Boolean(v.active) }), L('Changes apply to new bookings only. Leave cancellation hours blank to disable the free-cancellation window.', 'Chỉ áp dụng cho đặt phòng mới. Để trống số giờ nếu không có thời hạn miễn phí hủy.'));
+    if (r.code === 'FLEXIBLE') return;
+    o.action(L('Edit rate plan', 'Sửa gói giá'), `/admin/pricing/rate-plans/${pathId(r.code)}`, 'PATCH', [field('active', 'Active', 'Hoạt động', { kind: 'check', required: false, initial: Boolean(r.active) })], v => ({ discountPercent: 10, freeCancellationHours: null, lateFee: 'FULL', noShowFee: 'FULL', active: Boolean(v.active) }), L('Payment and cancellation rules are fixed in policy v1.0.', 'Quy tắc thanh toán và hủy cố định theo chính sách v1.0.'));
   };
   const dayRate = (r: Row) => {
     const room = str(obj(r.roomType).code);
@@ -315,9 +314,9 @@ function Pricing() {
           ]} />
         </Card>
       </>}
-      {tab === 'plans' && <div className="pricing-plan-grid">{rows(d.data?.plans).map(r => <Card key={rcode(r)} title={o.t(L(r.code === 'FLEXIBLE' ? 'Flexible' : 'Non-refundable', r.code === 'FLEXIBLE' ? 'Linh hoạt' : 'Không hoàn tiền'))} action={<Act label={L('Edit policy', 'Sửa chính sách')} onClick={() => editPlan(r)} />}>
+      {tab === 'plans' && <div className="pricing-plan-grid">{rows(d.data?.plans).map(r => <Card key={rcode(r)} title={o.t(L(r.code === 'FLEXIBLE' ? 'Flexible' : 'Non-refundable', r.code === 'FLEXIBLE' ? 'Linh hoạt' : 'Không hoàn tiền'))} action={r.code === 'NON_REFUNDABLE' ? <Act label={L('Edit availability', 'Sửa trạng thái')} onClick={() => editPlan(r)} /> : undefined}>
         <div className="pricing-plan-discount">{num(r.discountPercent)}%</div><p className="pricing-note">{o.t(L('Room rate discount', 'Giảm giá phòng'))}</p>
-        <div className="pricing-policy-list"><div><span>{o.t(L('Free cancellation', 'Miễn phí hủy'))}</span><strong>{r.freeCancellationHours == null ? o.t(L('Not available', 'Không áp dụng')) : `${r.freeCancellationHours} ${o.t(L('hours before check-in', 'giờ trước nhận phòng'))}`}</strong></div><div><span>{o.t(L('Late cancellation', 'Hủy muộn'))}</span><strong>{feeLabel(r.lateFee)}</strong></div><div><span>{o.t(L('No-show fee', 'Phí không đến'))}</span><strong>{feeLabel(r.noShowFee)}</strong></div><div><span>{o.t(L('Status', 'Trạng thái'))}</span><strong>{o.t(r.active ? L('Active', 'Hoạt động') : L('Inactive', 'Đã tắt'))}</strong></div></div>
+        <div className="pricing-policy-list"><div><span>{o.t(L('Prepayment', 'Trả trước'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('First night or full', 'Cọc đêm đầu hoặc toàn bộ') : L('Full payment', 'Thanh toán toàn bộ'))}</strong></div><div><span>{o.t(L('Balance due', 'Thu số dư'))}</span><strong>{o.t(L('At check-in', 'Khi nhận phòng'))}</strong></div><div><span>{o.t(L('Arrival deadline', 'Hạn đến'))}</span><strong>{o.t(L('24 hours without contact', '24 giờ nếu không liên hệ'))}</strong></div><div><span>{o.t(L('Late arrival with notice', 'Báo trước đến muộn'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('Paid room nights', 'Theo số đêm đã thanh toán') : L('Until original check-out', 'Đến giờ trả phòng đã đặt'))}</strong></div><div><span>{o.t(L('Free cancellation', 'Miễn phí hủy'))}</span><strong>{r.freeCancellationHours == null ? o.t(L('Not available', 'Không áp dụng')) : `${r.freeCancellationHours} ${o.t(L('hours before check-in', 'giờ trước nhận phòng'))}`}</strong></div><div><span>{o.t(L('Late cancellation', 'Hủy muộn'))}</span><strong>{feeLabel(r.lateFee)}</strong></div><div><span>{o.t(L('No-show fee', 'Phí không đến'))}</span><strong>{feeLabel(r.noShowFee)}</strong></div><div><span>{o.t(L('Status', 'Trạng thái'))}</span><strong>{o.t(r.active ? L('Active', 'Hoạt động') : L('Inactive', 'Đã tắt'))}</strong></div></div>
       </Card>)}</div>}
       {tab === 'calendar' && <Card title={o.t(L('Rate calendar', 'Lịch giá'))}>
         <div className="pricing-calendar-toolbar"><div className="live-actions"><Button variant="secondary" onClick={() => shiftMonth(-1)}>←</Button><strong>{month.split('-').reverse().join('/')}</strong><Button variant="secondary" onClick={() => shiftMonth(1)}>→</Button></div><NativeSelect value={code} choices={typeChoices(types, o.vi)} onChange={e => setSelectedType(e.target.value)} /></div>
@@ -345,7 +344,9 @@ const bookingCols = [
   dateCol('checkIn', 'Check-in', 'Nhận phòng'),
   dateCol('checkOut', 'Check-out', 'Trả phòng'),
   statusCol('status', 'Status', 'Trạng thái'),
-  cashCol('totalVnd', 'Total', 'Tổng tiền')
+  cashCol('totalVnd', 'Total', 'Tổng tiền'),
+  col('payment', 'Payment', 'Thanh toán', r => <StatusValue value={num(r.balanceVnd) < 0 ? 'REFUND_PENDING' : num(r.paidVnd) <= 0 ? 'UNPAID' : num(r.balanceVnd) <= 0 ? 'PAID' : 'PARTIALLY_PAID'} />),
+  cashCol('paidVnd', 'Paid', 'Đã thu'), cashCol('balanceVnd', 'Balance', 'Số dư')
 ];
 function Reservations() {
   const d = useData<Row[]>('/admin/reservations');
@@ -353,6 +354,7 @@ function Reservations() {
   const plans = useData<Row[]>('/rate-plans');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState('');
   const [detail, setDetail] = useState('');
   const selected = useData<Row>(detail ? `/admin/reservations/${pathId(detail)}` : null);
   const o = useOps(() => {
@@ -378,12 +380,13 @@ function Reservations() {
       const payload = own(v, createFields);
       if (payload.promotionCode)
         payload.promotionCode = str(payload.promotionCode).trim().toUpperCase();
-      await o.api('/admin/reservations', { method: 'POST', body: { ...payload, clientRequestId: id } });
+      await o.api('/admin/reservations', { method: 'POST', body: { ...payload, ...(payload.ratePlan === 'NON_REFUNDABLE' ? { guaranteeMode: 'HOLD' } : {}), clientRequestId: id } });
     }
   });
   const actions = (r: Row) => <RowActions>
     <Act label={L('Details', 'Chi tiết')} onClick={() => setDetail(rcode(r))} />
-    {r.status === 'PENDING' && <Act label={L('Confirm hold', 'Xác nhận giữ chỗ')} onClick={() => o.action(L('Confirm reservation', 'Xác nhận đặt phòng'), `/admin/reservations/${pathId(r.code)}/confirm`, 'POST', [], undefined, L('Confirm only after verifying the guarantee.', 'Chỉ xác nhận sau khi kiểm tra bảo đảm.'))} />}
+    {r.status === 'PENDING' && !r.paymentOrder && <Act label={L('Confirm hold', 'Xác nhận giữ chỗ')} onClick={() => o.action(L('Confirm reservation', 'Xác nhận đặt phòng'), `/admin/reservations/${pathId(r.code)}/confirm`, 'POST', [], undefined, L('Confirm only after verifying the guarantee.', 'Chỉ xác nhận sau khi kiểm tra bảo đảm.'))} />}
+    {o.manager && r.status === 'CONFIRMED' && <Act danger label={L('Hotel cancellation', 'Khách sạn hủy')} onClick={() => o.action(L('Cancel on behalf of hotel', 'Hủy do khách sạn'), `/admin/reservations/${pathId(r.code)}/hotel-cancel`, 'POST', [reason], undefined, L('Waive all cancellation charges; any received payment becomes refundable.', 'Miễn toàn bộ phí hủy; khoản đã thu cần được hoàn lại.'), true)} />}
     {['PENDING', 'CONFIRMED'].includes(str(r.status)) && <Act danger label={L('Cancel', 'Hủy')} onClick={() => o.action(L('Cancel reservation', 'Hủy đặt phòng'), `/admin/reservations/${pathId(r.code)}/cancel`, 'POST', [reason], undefined, L('Cancellation fees are calculated by the server. Refunds are separate.', 'Phí hủy do máy chủ tính. Hoàn tiền là giao dịch riêng.'), true)} />}
   </RowActions>;
   return <Frame path="/reservations" reload={d.reload} action={<Button icon="plus" disabled={!types.data?.length || !plans.data?.length} onClick={create}>
@@ -395,7 +398,8 @@ function Reservations() {
           <SearchBox value={search} onChange={setSearch} placeholder={o.t(L('Search booking or guest', 'Tìm mã đặt hoặc tên khách'))} />
           <NativeSelect value={status} choices={[{ value: '', label: o.t(L('All statuses', 'Tất cả trạng thái')) }, ...options(['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'NO_SHOW', 'EXPIRED']).map(x => ({ value: x.value, label: o.t(x.label) }))]} onChange={e => setStatus(e.target.value)} />
         </div>
-        <Table data={rows(d.data).filter(r => (!status || r.status === status) && `${r.code} ${obj(r.guest).name} ${obj(r.guest).email}`.toLowerCase().includes(search.toLowerCase()))} columns={[...bookingCols, col('actions', 'Actions', 'Thao tác', actions)]} />
+        <NativeSelect label={o.t(L('Payment status', 'Trạng thái thanh toán'))} value={paymentFilter} choices={[{ value: '', label: o.t(L('All payments', 'Tất cả thanh toán')) }, ...options(['UNPAID', 'PARTIALLY_PAID', 'PAID', 'REFUND_PENDING']).map(x => ({ value: x.value, label: o.t(x.label) }))]} onChange={e => setPaymentFilter(e.target.value)} />
+        <Table data={rows(d.data).filter(r => (!paymentFilter || paymentFilter === (num(r.balanceVnd) < 0 ? 'REFUND_PENDING' : num(r.paidVnd) <= 0 ? 'UNPAID' : num(r.balanceVnd) <= 0 ? 'PAID' : 'PARTIALLY_PAID')) && (!status || r.status === status) && `${r.code} ${obj(r.guest).name} ${obj(r.guest).email}`.toLowerCase().includes(search.toLowerCase()))} columns={[...bookingCols, col('actions', 'Actions', 'Thao tác', actions)]} />
       </Card>
     </DataState>
     {detail && <DataState {...selected}>
@@ -429,14 +433,24 @@ function FrontDesk() {
   const [tab, setTab] = useState('arrivals');
   const act = (r: Row) => {
     const base = `/admin/front-desk/reservations/${pathId(r.code)}`;
+    const limit = Date.parse(str(r.lateArrivalLimitAt));
+    const latest = Number.isFinite(limit) ? hotelNow(new Date(limit - 60_000)) : undefined;
+    const start = Date.parse(str(obj(r.paymentPolicySnapshot).checkInAt));
+    const earliest = hotelNow(new Date(Math.max(Date.now() + 60_000, Number.isFinite(start) ? start : 0)));
+    const lateArrivalAvailable = !latest || earliest <= latest;
+    const needsReview = (r.expectedArrivalAt && Date.parse(str(r.expectedArrivalAt)) <= Date.now()) || (r.lateArrivalNote && !r.expectedArrivalAt);
     return <RowActions>
       <Act label={L('Assign / transfer', 'Gán / chuyển phòng')} onClick={() => o.action(L('Assign physical room', 'Gán phòng vật lý'), `${base}/assign-room`, 'POST', [field('roomNumber', 'Inspected room number', 'Số phòng đã kiểm tra', { initial: str(obj(r.room).number) }), reason])} />
       {r.status === 'CONFIRMED' ? <>
-        <Act label={L('Check in', 'Nhận phòng')} onClick={() => o.action(L('Check in guest', 'Nhận phòng cho khách'), `${base}/check-in`, 'POST', [], undefined, L('Verify the guest identity and inspected room before confirming.', 'Kiểm tra danh tính khách và phòng đã kiểm tra trước khi xác nhận.'))} />
-        <Act label={L('Late arrival', 'Đến muộn')} onClick={() => o.action(L('Expected arrival (hotel time)', 'Giờ đến dự kiến (giờ khách sạn)'), `${base}/late-arrival`, 'POST', [field('expectedArrivalAt', 'Expected arrival (UTC+7)', 'Dự kiến đến (UTC+7)', { kind: 'datetime-local' }), reason])} />
-        {date(r.checkIn) < today() && <Act danger label={L('No-show', 'Không đến')} onClick={() => o.action(L('Record no-show', 'Ghi nhận không đến'), `${base}/no-show`, 'POST', [reason], undefined, L('Only after the cutoff. Fees and inventory release are handled by the server.', 'Chỉ sau hạn đến. Máy chủ tính phí và giải phóng phòng.'), true)} />}
+        {r.paymentPolicySnapshot && num(r.balanceVnd) > 0 && <span>{o.t(L('Collect balance before arrival', 'Thu số dư trước nhận phòng'))}: <Cash value={r.balanceVnd} /></span>}
+        {date(r.checkIn) <= today() && (!Number.isFinite(start) || start <= Date.now()) && (!Number.isFinite(limit) || Date.now() < limit) && (!r.paymentPolicySnapshot || num(r.balanceVnd) <= 0) && <Act label={L('Check in', 'Nhận phòng')} onClick={() => o.action(L('Check in guest', 'Nhận phòng cho khách'), `${base}/check-in`, 'POST', [], undefined, L('Verify the guest identity and inspected room before confirming.', 'Kiểm tra danh tính khách và phòng đã kiểm tra trước khi xác nhận.'))} />}
+        {needsReview ? <span>{o.t(L('Arrival contact requires staff review', 'Lễ tân cần kiểm tra thông tin giờ đến'))}</span> : null}
+        {!lateArrivalAvailable && <span>{o.t(L('Arrival coverage ended; review or collect additional payment.', 'Đã hết hạn giữ phòng; kiểm tra hoặc thu bổ sung.'))}</span>}
+        <Act label={L('Record contact', 'Ghi nhận liên hệ')} onClick={() => o.action(L('Record arrival contact', 'Ghi nhận liên hệ về giờ đến'), `${base}/late-arrival`, 'POST', [field('contactMethod', 'Contact method', 'Hình thức liên hệ', { kind: 'select', choices: [{ value: 'PHONE', label: L('Phone', 'Điện thoại') }, { value: 'EMAIL', label: L('Email', 'Email') }, { value: 'OTHER', label: L('Other', 'Khác') }], initial: 'PHONE' }), reason], undefined, L('Use when arrival time is not agreed or payment is pending. This records contact without extending the agreed arrival time.', 'Dùng khi chưa thống nhất giờ đến hoặc đang chờ thu thêm tiền. Chỉ ghi nhận liên hệ, không gia hạn giờ đến đã hẹn.'))} />
+        {lateArrivalAvailable && <Act label={L('Late arrival', 'Đến muộn')} onClick={() => o.action(L('Expected arrival (hotel time)', 'Giờ đến dự kiến (giờ khách sạn)'), `${base}/late-arrival`, 'POST', [field('expectedArrivalAt', 'Expected arrival (UTC+7)', 'Dự kiến đến (UTC+7)', { kind: 'datetime-local', minDate: earliest, maxDate: latest }), field('contactMethod', 'Contact method', 'Hình thức liên hệ', { kind: 'select', choices: [{ value: 'PHONE', label: L('Phone', 'Điện thoại') }, { value: 'EMAIL', label: L('Email', 'Email') }, { value: 'OTHER', label: L('Other', 'Khác') }], initial: 'PHONE' }), reason], undefined, L(`Record contact and agreed arrival. Latest selectable time: ${latest ? displayPickerValue(latest, true) : 'before check-out'}. Further room nights require payment. Review missed arrivals manually.`, `Ghi nhận liên hệ và giờ đến thỏa thuận. Giờ muộn nhất: ${latest ? displayPickerValue(latest, true) : 'trước giờ trả phòng'}. Cần thu bổ sung để giữ thêm đêm. Kiểm tra thủ công nếu khách lỡ hẹn.`))} />}
+        {(r.noShowDeadlineAt ? Date.parse(str(r.noShowDeadlineAt)) <= Date.now() : date(r.checkIn) < today()) && (!r.expectedArrivalAt || Date.parse(str(r.expectedArrivalAt)) <= Date.now()) && <Act danger label={L('No-show', 'Không đến')} onClick={() => o.action(L('Record no-show', 'Ghi nhận không đến'), `${base}/no-show`, 'POST', [reason], undefined, L('Only after the cutoff. Fees and inventory release are handled by the server.', 'Chỉ sau hạn đến. Máy chủ tính phí và giải phóng phòng.'), true)} />}
       </> : <Act label={L('Check out', 'Trả phòng')} onClick={() => o.action(L('Check out guest', 'Trả phòng cho khách'), `${base}/check-out`, 'POST', [], undefined, L('Settle the folio and all service orders first.', 'Hoàn tất công nợ và tất cả yêu cầu dịch vụ trước.'))} />}
-      <Act label={L('Extend stay', 'Gia hạn')} onClick={() => o.action(L('Extend stay', 'Gia hạn lưu trú'), `${base}/extend`, 'POST', [field('checkOut', 'New check-out', 'Ngày trả phòng mới', { kind: 'date', initial: plusDays(date(r.checkOut), 1) })])} />
+      {(r.status === 'CHECKED_IN' || !r.paymentPolicySnapshot) && <Act label={L('Extend stay', 'Gia hạn')} onClick={() => o.action(L('Extend stay', 'Gia hạn lưu trú'), `${base}/extend`, 'POST', [field('checkOut', 'New check-out', 'Ngày trả phòng mới', { kind: 'date', initial: plusDays(date(r.checkOut), 1) })])} />}
     </RowActions>;
   };
   return <Frame path="/front-desk" reload={d.reload}>
@@ -446,17 +460,21 @@ function FrontDesk() {
       </div>
       <Card>
         <div className="compact-tabs front-desk-tabs">
-          {[['arrivals', 'Arrivals', 'Khách đến'], ['inHouse', 'In-house', 'Đang lưu trú'], ['departures', 'Departures', 'Khách đi']].map(([key, en, vi]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
+          {[['arrivals', 'Arrivals', 'Khách đến'], ['upcoming', 'Upcoming arrivals', 'Khách sắp đến'], ['inHouse', 'In-house', 'Đang lưu trú'], ['departures', 'Departures', 'Khách đi']].map(([key, en, vi]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
             {o.t(L(en, vi))}
           </button>)}
         </div>
-        <Table data={rows(d.data?.[tab])} columns={[...bookingCols, col('actions', 'Actions', 'Thao tác', act)]} />
+        <Table data={rows(d.data?.[tab])} columns={[...bookingCols, dateTimeCol('noShowDeadlineAt', 'Arrival deadline', 'Hạn nhận phòng'), dateTimeCol('expectedArrivalAt', 'Late arrival', 'Dự kiến đến'), dateTimeCol('lateArrivalLimitAt', 'Hold limit (exclusive)', 'Giới hạn giữ phòng'), col('lateArrivalNote', 'Contact note', 'Ghi chú liên hệ'), col('actions', 'Actions', 'Thao tác', act)]} />
       </Card>
     </DataState>
     {o.dialog}
   </Frame>;
 }
 function Payments() {
+  const { user } = useAdminAuth();
+  const canManage = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const online = useData<Row[]>(canManage ? '/admin/payments/online-orders' : null);
+  const refundRequests = useData<Row[]>(canManage ? '/admin/payments/online-refunds' : null);
   const ledger = useData<Row[]>('/admin/payments');
   const bookings = useData<Row[]>('/admin/reservations');
   const services = useData<Row[]>('/admin/promotions/services');
@@ -464,6 +482,8 @@ function Payments() {
   const folio = useData<Row>(code ? `/admin/payments/reservations/${pathId(code)}/folio` : null);
   const o = useOps(() => {
     ledger.reload();
+    online.reload();
+    refundRequests.reload();
     bookings.reload();
     folio.reload();
   });
@@ -486,6 +506,8 @@ function Payments() {
   }), L('Records a real external cash/bank transaction; does not transfer money.', 'Chỉ ghi nhận giao dịch tiền mặt/chuyển khoản thực tế, không chuyển tiền.'));
   return <Frame path="/payments" reload={() => {
     ledger.reload();
+    online.reload();
+    refundRequests.reload();
     bookings.reload();
     folio.reload();
     services.reload();
@@ -500,8 +522,10 @@ function Payments() {
             <Metric label={o.t(L('Balance', 'Còn phải thu'))} value={<Cash value={b.balanceVnd} />} />
           </div>
           <RowActions>
-            {num(b.balanceVnd) > 0 && b.bookingStatus !== 'EXPIRED' && <Act label={L('Record payment', 'Ghi nhận thu tiền')} onClick={() => payment(false)} />}
-            {o.manager && num(b.balanceVnd) < 0 && <Act label={L('Record refund', 'Ghi nhận hoàn tiền')} onClick={() => payment(true)} />}
+            {num(b.balanceVnd) > 0 && b.bookingStatus !== 'EXPIRED' && !(b.bookingStatus === 'PENDING' && b.paymentOrder) && <Act label={L('Record payment', 'Ghi nhận thu tiền')} onClick={() => payment(false)} />}
+            {o.manager && num(b.balanceVnd) < 0 && !b.paymentOrder && <Act label={L('Record refund', 'Ghi nhận hoàn tiền')} onClick={() => payment(true)} />}
+            {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'VNPAY' && <Act label={L('Approve VNPAY refund', 'Duyệt hoàn tiền VNPAY')} onClick={() => o.action(L('Approve sandbox refund', 'Duyệt hoàn tiền Sandbox'), `${base}/vnpay-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Unknown results must be reconciled before retrying.', 'Kết quả chưa rõ cần đối soát trước khi thử lại.'))} />}
+            {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'MOCK' && <Act label={L('Approve mock refund', 'Duyệt hoàn tiền giả lập')} onClick={() => o.action(L('Approve test refund', 'Duyệt hoàn tiền thử nghiệm'), `${base}/mock-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Development only. No real money is transferred.', 'Chỉ kiểm thử. Không chuyển tiền thật.'))} />}
             {o.manager && !['CANCELLED', 'NO_SHOW', 'EXPIRED', 'CHECKED_OUT'].includes(str(b.bookingStatus)) && <Act label={L('Adjust folio', 'Điều chỉnh công nợ')} onClick={() => o.action(L('Adjust folio', 'Điều chỉnh công nợ'), `${base}/adjustments`, 'POST', [{ ...amountField, min: -2000000000 }, reason], (v, id) => ({ amountVnd: Number(v.amountVnd), reason: v.reason, idempotencyKey: id }))} />}
             {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && <Act label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', choices: rows(services.data).filter(r => r.isActive).map(r => ({ value: rcode(r), label: str(r.name) })) }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />}
           </RowActions>
@@ -518,6 +542,8 @@ function Payments() {
         </>}
       </DataState>}
     </Card>
+    {canManage && <DataState {...online}><Card title={o.t(L('Online payment orders', 'Lệnh thanh toán trực tuyến'))}><Table data={rows(online.data)} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(r.booking).code)), col('provider', 'Provider', 'Nhà cung cấp'), col('environment', 'Environment', 'Môi trường'), col('channel', 'Channel', 'Kênh'), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('transactionRef', 'Transaction', 'Mã giao dịch'), dateTimeCol('expiresAt', 'Expiry', 'Hết hạn'), col('action', 'Actions', 'Thao tác', r => r.provider === 'VNPAY' && <Act label={L('Reconcile', 'Đối soát')} onClick={() => o.action(L('Query VNPAY payment', 'Truy vấn thanh toán VNPAY'), `/admin/payments/online-orders/${pathId(r.id)}/reconcile`, 'POST', [], undefined, L('Query the provider; confirm only a verified successful transaction.', 'Truy vấn nhà cung cấp; chỉ xác nhận giao dịch thành công đã xác minh.'))} />)]} /></Card></DataState>}
+    {canManage && <DataState {...refundRequests}><Card title={o.t(L('Online refund requests', 'Yêu cầu hoàn tiền trực tuyến'))}><Table data={rows(refundRequests.data)} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(obj(r.paymentOrder).booking).code)), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('providerRef', 'Reference', 'Mã giao dịch'), dateTimeCol('createdAt', 'Date', 'Ngày')]} /></Card></DataState>}
     <DataState {...ledger}>
       <Card title={o.t(L('Transaction ledger', 'Sổ giao dịch'))}>
         <Table data={rows(ledger.data)} columns={[

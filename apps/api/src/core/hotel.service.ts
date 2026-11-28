@@ -155,7 +155,7 @@ export class HotelService {
   }
   async ratePlans(client: Db = this.db) {
     const plans = await client.ratePlanPolicy.findMany();
-    return (['FLEXIBLE', 'NON_REFUNDABLE'] as const).map(code => plans.find(p => p.code === code) ?? defaultPolicy(code));
+    return (['FLEXIBLE', 'NON_REFUNDABLE'] as const).map(code => ({ ...defaultPolicy(code), active: plans.find(p => p.code === code)?.active ?? true }));
   }
   async setWeekend(dto: WeekendPricingDto, actorId: string) {
     return this.pricingWrite(async tx => {
@@ -169,6 +169,8 @@ export class HotelService {
   }
   async setPolicy(code: string, dto: RatePolicyDto, actorId: string) {
     if (code !== 'FLEXIBLE' && code !== 'NON_REFUNDABLE') throw new BadRequestException('Unknown rate plan.');
+    const fixed = defaultPolicy(code);
+    if (dto.discountPercent !== fixed.discountPercent || (dto.freeCancellationHours ?? null) !== fixed.freeCancellationHours || dto.lateFee !== fixed.lateFee || dto.noShowFee !== fixed.noShowFee) throw new BadRequestException('Rate policy is fixed for this version.');
     if (code === 'FLEXIBLE' && !dto.active) throw new BadRequestException('Flexible must remain active.');
     if (code === 'NON_REFUNDABLE' && (dto.freeCancellationHours != null || dto.lateFee !== 'FULL' || dto.noShowFee !== 'FULL')) throw new BadRequestException('Non-refundable requires full cancellation and no-show fees.');
     return this.pricingWrite(async tx => {

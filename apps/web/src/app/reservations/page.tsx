@@ -1,4 +1,5 @@
 'use client';
+import { BookingPayment } from '@/components/booking-payment';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/components/language-provider';
@@ -202,6 +203,23 @@ export default function ReservationsPage() {
               </strong>
             </div>)}
           </div>
+          {selected.paymentPolicy && <div className="grid gap-2 border-t border-line py-4 text-sm">
+            <p>{tr('First-night room price', 'Giá phòng đêm đầu')}: {money(selected.paymentPolicy.firstNightAmountVnd)}</p>
+            <p>{tr('Free cancellation until', 'Hạn hủy miễn phí')}: {selected.paymentPolicy.cancellationDeadlineAt ? new Date(selected.paymentPolicy.cancellationDeadlineAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : tr('Not available', 'Không áp dụng')}</p>
+            <p>{tr('Accepted policy version', 'Phiên bản chính sách đã chấp nhận')}: {selected.paymentPolicy.version}</p>
+            {selected.paymentPolicy.version === '1.0' && <p>{tr('Your original arrival conditions remain applicable. Contact reception to agree arrival before the original check-out.', 'Điều kiện đến đã chấp nhận ban đầu vẫn áp dụng. Liên hệ lễ tân để thỏa thuận giờ đến trước giờ trả phòng ban đầu.')}</p>}
+            {selected.arrivalContactRecorded && !selected.expectedArrivalAt && <p>{tr('Reception has recorded your contact. Please agree an arrival time.', 'Lễ tân đã ghi nhận liên hệ. Vui lòng thống nhất giờ đến.')}</p>}
+            {selected.lateArrivalLimitAt && <p>{tr('Latest agreed arrival must be before', 'Giờ đến thỏa thuận phải trước')}: {new Date(selected.lateArrivalLimitAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })} (UTC+7)</p>}
+            <p>{tr('Arrival deadline', 'Hạn nhận phòng')}: {selected.expectedArrivalAt || selected.noShowDeadlineAt ? new Date(Math.max(Date.parse(selected.expectedArrivalAt ?? '') || 0, Date.parse(selected.noShowDeadlineAt ?? '') || 0)).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : '—'}</p>
+            <Link className="underline" href="/booking-policy">{tr('Booking policy', 'Chính sách đặt phòng')}</Link>
+          </div>}
+          <BookingPayment booking={selected} lookupToken={access.find(x => x.code === selected.code)?.lookupToken} onRefresh={async () => {
+            try {
+              const key = access.find(x => x.code === selected.code);
+              const refreshed = key ? (await apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: key, notifications: 'errors' })).data : (await apiRequest<BookingRecord[]>('/me/bookings', { token: getCustomerToken() })).data.find(x => x.code === selected.code);
+              if (refreshed) setSelected(refreshed); await reload();
+            } catch { /* shared client reports error */ }
+          }} />
           <div className="flex gap-3 flex-wrap">
             {['PENDING', 'CONFIRMED'].includes(selected.status) && <button className="btn-outline" onClick={() => {
               setReason('');
@@ -218,7 +236,8 @@ export default function ReservationsPage() {
           </div>
           {dialog && <form className="mt-6 grid gap-4" onSubmit={mutate}>
             {dialog === 'cancel' ? <p className="body-copy">
-              {tr('The server calculates cancellation charges under your selected rate policy. Any refund is processed separately by hotel staff.', 'Máy chủ tính phí hủy theo gói giá. Nhân viên khách sạn xử lý hoàn tiền riêng.')}
+              {tr('The server confirms the final cancellation charge. Refunds require staff approval.', 'Máy chủ xác nhận phí hủy cuối cùng. Hoàn tiền cần nhân viên có thẩm quyền duyệt.')}
+              {selected.paymentPolicy && <span className="block mt-2">{tr('Estimated refund', 'Hoàn tiền dự kiến')}: {money(Math.max(0, selected.paidVnd - (selected.status === 'PENDING' ? 0 : selected.ratePlan === 'NON_REFUNDABLE' ? selected.totalVnd : selected.paymentPolicy.cancellationDeadlineAt && Date.now() <= Date.parse(selected.paymentPolicy.cancellationDeadlineAt) ? 0 : selected.paymentPolicy.firstNightAmountVnd)))} · {tr('Excludes fulfilled services.', 'Chưa tính dịch vụ đã cung cấp.')}</span>}
             </p> : <label>
               <span className="field-label">
                 {tr('Rating (1–5)', 'Đánh giá (1–5)')}

@@ -54,7 +54,7 @@ export class ReportService {
       occupancyPercent: availableRoomNights ? Math.round(soldNights / availableRoomNights * 10000) / 100 : 0,
       adrVnd: soldNights ? Math.round(roomRevenueVnd / soldNights) : 0,
       revparVnd: availableRoomNights ? Math.round(roomRevenueVnd / availableRoomNights) : 0,
-      definition: 'Booked room-nights and gross booked room revenue before promotion discounts for selected stay dates, not recognized accounting revenue. Cash is net successful manually recorded payments less refunds by transaction date.',
+      definition: 'Booked room-nights and gross booked room revenue before promotion discounts for selected stay dates, not recognized accounting revenue. Collected amount includes successful recorded online and manual payments less refunds by transaction date. Test transactions are not real revenue.',
     };
   }
 }

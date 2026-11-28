@@ -1,4 +1,5 @@
 'use client';
+import { BookingPayment } from '@/components/booking-payment';
 import { useI18n } from '@/components/language-provider';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -17,6 +18,8 @@ export default function BookingPage() {
   const [promo, setPromo] = useState('');
   const [extras, setExtras] = useState<Record<string, number>>({});
   const [guest, setGuest] = useState({ guestName: '', guestEmail: '', guestPhone: '', specialRequests: '' });
+  const [paymentChoice, setPaymentChoice] = useState<'DEPOSIT' | 'FULL'>('DEPOSIT');
+  const [paymentChannel, setPaymentChannel] = useState('VNPAYQR');
   const [accepted, setAccepted] = useState(false);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [result, setResult] = useState<BookingRecord | null>(null);
@@ -31,9 +34,9 @@ export default function BookingPage() {
   const services = useLiveData<Service[]>('/services');
   const plans = useLiveData<RatePolicy[]>('/rate-plans');
   const fee = (rule: string) => rule === 'FULL' ? tr('full room charge', 'toàn bộ tiền phòng') : rule === 'FIRST_NIGHT' ? tr('up to the first night', 'tối đa tiền đêm đầu') : tr('no fee', 'không tính phí');
-  const policyDescription = (p: RatePolicy) => `${tr('Room discount', 'Giảm giá phòng')}: ${p.discountPercent}%. ${p.freeCancellationHours == null ? tr('No free cancellation window.', 'Không có thời hạn miễn phí hủy.') : tr(`Free cancellation before ${p.freeCancellationHours} hours prior to check-in.`, `Miễn phí hủy trước mốc ${p.freeCancellationHours} giờ trước nhận phòng.`)} ${tr('Cancellation fee after cutoff', 'Phí hủy sau hạn')}: ${fee(p.lateFee)}. ${tr('No-show', 'Không đến')}: ${fee(p.noShowFee)}.`;
+  const policyDescription = (p: RatePolicy) => `${tr('Room discount', 'Giảm giá phòng')}: ${p.discountPercent}%. ${p.freeCancellationHours == null ? tr('No free cancellation window.', 'Không có thời hạn miễn phí hủy.') : tr(`Free cancellation before ${p.freeCancellationHours} hours prior to check-in.`, `Miễn phí hủy trước mốc ${p.freeCancellationHours} giờ trước nhận phòng.`)} ${tr('Cancellation fee after cutoff', 'Phí hủy sau hạn')}: ${fee(p.lateFee)}. ${tr('No-show', 'Không đến')}: ${fee(p.noShowFee)}. ${p.code === 'FLEXIBLE' ? tr('Late arrival with notice: held for paid room nights.', 'Báo trước đến muộn: giữ phòng theo số đêm đã thanh toán.') : tr('Late arrival with notice: agree arrival before original check-out.', 'Báo trước đến muộn: thỏa thuận giờ đến trước giờ trả phòng ban đầu.')}`;
   const methods = useLiveData<{
-    methods: string[];
+    methods: string[]; provider?: string; environment?: string;
   }>('/payments/methods');
   useEffect(() => {
     const s = getStay();
@@ -56,6 +59,7 @@ export default function BookingPage() {
   const getQuote = async () => {
     const { data } = await apiRequest<Quote>('/bookings/quote', { method: 'POST', body: payload(), notifications: 'errors' });
     setQuote(data);
+    setPaymentChoice(rate === 'NON_REFUNDABLE' || data.paymentPolicy.requiredDepositVnd <= 0 || data.paymentPolicy.requiredDepositVnd === data.totalVnd ? 'FULL' : 'DEPOSIT');
     setAccepted(false);
     setStage(3);
   };
@@ -79,7 +83,7 @@ export default function BookingPage() {
       const body = {
         ...payload(),
         ...Object.fromEntries(Object.entries(guest).map(([k, v]) => [k, v.trim()])),
-        guaranteeMode: 'PAY_AT_HOTEL',
+        guaranteeMode: 'HOLD', paymentChoice: rate === 'NON_REFUNDABLE' ? 'FULL' : paymentChoice, paymentChannel, policyVersion: quote.paymentPolicy.version, acceptedLocale: locale,
         acceptedTerms: true,
         expectedTotalVnd: quote.totalVnd, expectedRateKey: quote.rateKey
       };
@@ -108,6 +112,12 @@ export default function BookingPage() {
       catch { }
       setUncertain(false);
       setResult(data);
+      if (data.paymentOrder?.provider === 'VNPAY' && data.status === 'PENDING') {
+        try {
+          const started = await apiRequest<{ paymentUrl: string | null }>(`/payments/${encodeURIComponent(data.code)}/start`, { method: 'POST', body: { lookupToken: data.lookupToken }, token, notifications: 'errors' });
+          if (started.data.paymentUrl) window.location.assign(started.data.paymentUrl);
+        } catch { /* existing hold is recoverable from My Reservations */ }
+      }
     }
     catch (error) {
       if (stage === 3) {
@@ -150,17 +160,20 @@ export default function BookingPage() {
       <div>
         {result ? <div className="border border-line bg-paper p-8 py-16 text-center">
           <Eyebrow>
-            {tr('RESERVATION CONFIRMED', 'ĐẶT PHÒNG ĐÃ XÁC NHẬN')}
+            {result.status === 'CONFIRMED' ? tr('RESERVATION CONFIRMED', 'ĐẶT PHÒNG ĐÃ XÁC NHẬN') : tr('RESERVATION STATUS', 'TRẠNG THÁI ĐẶT PHÒNG') + ' · ' + result.status}
           </Eyebrow>
           <h2 className="display mt-6 text-5xl">
             {result.code}
           </h2>
           <p className="body-copy mt-5">
-            {tr('Pay at the hotel. No online payment has been taken.', 'Thanh toán tại khách sạn. Chưa thu tiền trực tuyến.')}
+            {tr('Net paid', 'Đã thanh toán')}: {money(result.paidVnd)} · {tr('Balance', 'Còn lại')}: {money(result.balanceVnd)}
           </p>
           <p className="mt-4">
             {money(result.totalVnd)}
           </p>
+          <BookingPayment booking={result} lookupToken={result.lookupToken} onRefresh={async () => {
+            try { const { data } = await apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: { code: result.code, lookupToken: result.lookupToken }, notifications: 'errors' }); setResult({ ...data, lookupToken: result.lookupToken }); } catch { /* API client reports error */ }
+          }} />
           {result.lookupToken && <div className="mt-5 text-left">
             <p className="field-label">
               {tr('Private lookup key – save securely', 'Mã tra cứu riêng – lưu an toàn')}
@@ -278,15 +291,27 @@ export default function BookingPage() {
                 {rate === 'FLEXIBLE' ? tr('Flexible', 'Linh hoạt') : tr('Non-refundable', 'Không hoàn tiền')}
               </span>
               <span>
-                {tr('Pay at the hotel', 'Thanh toán tại khách sạn')}
+                {rate === 'FLEXIBLE' ? tr('First-night deposit or full payment', 'Cọc đêm đầu hoặc thanh toán toàn bộ') : tr('Full prepayment required', 'Bắt buộc thanh toán toàn bộ')}
               </span>
               <p className="body-copy">{policyDescription(quote.ratePolicy)}</p>
               {quote.rateLines.map(line => <div className="flex flex-wrap justify-between gap-2" key={line.date}><span>{prettyDate(line.date, locale)}</span><span>{money(line.amountVnd)}</span></div>)}
               <strong>{tr('Total', 'Tổng tiền')}: {money(quote.totalVnd)}</strong>
             </div>
+            <div className="my-6 grid gap-3 border border-line bg-paper p-5">
+              <h3 className="font-display text-2xl">{tr('Payment', 'Thanh toán')}</h3>
+              {methods.data?.provider === 'MOCK' && <p className="eyebrow">MOCK · {tr('TEST ONLY — no real money', 'CHỈ KIỂM THỬ — không dùng tiền thật')}</p>}
+              {rate === 'FLEXIBLE' && quote.paymentPolicy.requiredDepositVnd > 0 && quote.paymentPolicy.requiredDepositVnd < quote.totalVnd && <label className="flex flex-wrap items-center gap-3 border border-line p-4"><input type="radio" name="paymentChoice" checked={paymentChoice === 'DEPOSIT'} onChange={() => setPaymentChoice('DEPOSIT')} />{tr('First-night deposit', 'Cọc đêm đầu')} <strong className="ml-auto">{money(quote.paymentPolicy.requiredDepositVnd)}</strong></label>}
+              <label className="flex flex-wrap items-center gap-3 border border-line p-4"><input type="radio" name="paymentChoice" checked={paymentChoice === 'FULL'} onChange={() => setPaymentChoice('FULL')} />{tr('Pay in full', 'Thanh toán toàn bộ')} <strong className="ml-auto">{money(quote.totalVnd)}</strong></label>
+              <p>{tr('Pay now', 'Thanh toán ngay')}: <strong>{money(paymentChoice === 'FULL' ? quote.totalVnd : quote.paymentPolicy.requiredDepositVnd)}</strong></p>
+              <p>{tr('Due at check-in', 'Còn lại khi nhận phòng')}: {money(paymentChoice === 'FULL' ? 0 : quote.totalVnd - quote.paymentPolicy.requiredDepositVnd)}</p>
+              <fieldset className="grid gap-2"><legend className="field-label">{tr('Payment method', 'Phương thức thanh toán')}</legend>
+                {[['VNPAYQR', 'VNPAY QR', 'VNPAY QR'], ['VNBANK', 'Domestic ATM / Banking', 'ATM / ngân hàng nội địa'], ['INTCARD', 'International cards', 'Thẻ quốc tế']].filter(([id]) => methods.data?.methods.includes(id)).map(([id, en, vi]) => <label key={id} className="flex items-center gap-3 border border-line p-4"><input type="radio" name="paymentChannel" checked={paymentChannel === id} onChange={() => setPaymentChannel(id)} />{tr(en, vi)}</label>)}
+              </fieldset>
+              {!methods.data?.methods.length && <p role="status">{tr('Online payment is not configured yet.', 'Chưa cấu hình thanh toán trực tuyến.')}</p>}
+            </div>
             <label className="flex gap-3 text-sm">
               <input type="checkbox" required checked={accepted} onChange={e => setAccepted(e.target.checked)} className="accent-gold" />
-              {tr('I accept the selected cancellation policy and agree to pay at the hotel.', 'Tôi đồng ý chính sách hủy đã chọn và thanh toán tại khách sạn.')}
+              <span>{tr('I agree to the ', 'Tôi đồng ý với ')}<Link className="underline" href="/terms-and-conditions" target="_blank">{tr('Terms & Conditions', 'Điều khoản và điều kiện')}</Link>{tr(' and ', ' và ')}<Link className="underline" href="/booking-policy" target="_blank">{tr('Booking & Cancellation Policy', 'Chính sách đặt phòng và hủy phòng')}</Link>.</span>
             </label>
             {uncertain && <p role="alert" className="mt-4">
               {tr('The request may have reached the server. Retry this same reservation without changing its details.', 'Yêu cầu có thể đã tới máy chủ. Hãy thử lại đúng đặt phòng này, không thay đổi thông tin.')}
@@ -302,8 +327,8 @@ export default function BookingPage() {
             </button> : <Link className="btn-outline" href="/availability">
               {tr('BACK TO ROOMS', 'QUAY LẠI PHÒNG')}
             </Link>}
-            <button className="btn-primary" type="submit" disabled={busy || (stage === 0 && !plans.data?.some(p => p.code === rate)) || (stage === 3 && (!accepted || !methods.data?.methods.includes('PAY_AT_HOTEL')))}>
-              {busy ? tr('PROCESSING…', 'ĐANG XỬ LÝ…') : stage === 3 ? tr('CONFIRM RESERVATION', 'XÁC NHẬN ĐẶT PHÒNG') : stage === 2 ? tr('GET QUOTE', 'LẤY BÁO GIÁ') : tr('CONTINUE', 'TIẾP TỤC')}
+            <button className="btn-primary" type="submit" disabled={busy || (stage === 0 && !plans.data?.some(p => p.code === rate)) || (stage === 3 && (!accepted || !methods.data?.methods.includes(paymentChannel)))}>
+              {busy ? tr('PROCESSING…', 'ĐANG XỬ LÝ…') : stage === 3 ? tr('CONTINUE TO PAYMENT', 'TIẾP TỤC THANH TOÁN') : stage === 2 ? tr('GET QUOTE', 'LẤY BÁO GIÁ') : tr('CONTINUE', 'TIẾP TỤC')}
               <Arrow />
             </button>
           </div>

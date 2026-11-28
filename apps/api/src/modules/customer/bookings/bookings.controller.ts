@@ -9,7 +9,7 @@ import { SessionUser } from '../../../common/auth/auth.guard';
 @Controller('bookings')
 export class CustomerBookingsController {
   constructor(private readonly bookings: BookingService, private readonly finance: FinanceService) { }
-  @Post() @ApiOperation({ summary: '[DB] Create confirmed pay-at-hotel booking or temporary hold', description: 'Atomic room assignment; lookup token returned ONLY once. Optional Bearer customer token links reservation to account.' })
+  @Post() @ApiOperation({ summary: '[DB] Create a pending online reservation', description: 'Atomic room assignment; lookup token returned ONLY once. Optional Bearer customer token links reservation to account.' })
   create(@Body() dto: CustomerBookingDto, @Req() req: { user?: SessionUser; }) { return this.bookings.create(dto, req.user?.role === 'CUSTOMER' ? req.user.id : undefined); }
   @Post('quote') @ApiOperation({ summary: 'Calculate current total without reserving inventory' })
   quote(@Body() dto: BookingQuoteDto) { return this.bookings.quoteBooking(dto); }

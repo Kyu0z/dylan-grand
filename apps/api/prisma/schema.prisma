@@ -47,6 +47,8 @@ enum TransactionKind {
 enum PaymentMethod {
   CASH
   BANK_TRANSFER
+  VNPAY
+  MOCK
 }
 
 enum ServiceOrderStatus {
@@ -217,6 +219,12 @@ model Booking {
   promoCode        String?         @db.VarChar(32)
   rateSnapshot     Json
   ratePolicySnapshot Json?
+  paymentPolicySnapshot Json?
+  termsAcceptedAt DateTime?
+  noShowDeadlineAt DateTime?
+  lateArrivalNote String? @db.VarChar(300)
+  confirmationEmailState String? @db.VarChar(24)
+  paymentOrder PaymentOrder?
   checkedInAt      DateTime?
   checkedOutAt     DateTime?
   payments         PaymentTransaction[]
@@ -347,4 +355,37 @@ model GoogleAuthChallenge {
   expiresAt DateTime
 
   @@index([expiresAt])
+}
+
+model PaymentOrder {
+  id String @id @default(cuid())
+  bookingId String @unique
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  provider String @db.VarChar(20)
+  environment String @db.VarChar(20)
+  merchant String @db.VarChar(100)
+  channel String @db.VarChar(20)
+  amountVnd Int
+  status String @default("PENDING") @db.VarChar(24)
+  transactionRef String? @db.VarChar(100)
+  refunds OnlineRefundRequest[]
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([provider, environment, merchant, transactionRef])
+  @@index([status, expiresAt])
+}
+
+model OnlineRefundRequest {
+  id String @id @default(cuid())
+  paymentOrderId String
+  paymentOrder PaymentOrder @relation(fields: [paymentOrderId], references: [id], onDelete: Restrict)
+  idempotencyKey String @unique @db.VarChar(100)
+  amountVnd Int
+  status String @db.VarChar(24)
+  actorId String @db.VarChar(50)
+  providerRef String? @db.VarChar(100)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([paymentOrderId, status])
 }

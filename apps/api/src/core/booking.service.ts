@@ -6,8 +6,10 @@ import { HotelService } from './hotel.service';
 import { bookingLookupToken, day, hotelToday, isSerializationFailure, isUnique, nights, roundMoney, sha, token, HOLD_MINUTES, assertVnd } from './util';
 
 import { bookedPolicy, feeAmount, policyFingerprint } from './pricing-rules';
+import { gatewayConfig } from './payment-gateway';
+import { paymentPolicy, snapshot, noShowDeadline, hotelInstant, POLICY_VERSION, lateArrivalLimit, effectiveNoShowDeadline } from './payment-policy';
 const ACTIVE = ['CONFIRMED', 'CHECKED_IN'] as const;
-const bookingInclude = { guest: true, room: { select: { number: true, cleaningStatus: true } }, roomType: { select: { code: true, nameEn: true, nameVi: true } }, payments: true, services: true, review: { select: { id: true } } } as const;
+const bookingInclude = { paymentOrder: { select: { id: true, provider: true, channel: true, status: true, amountVnd: true, expiresAt: true } }, guest: true, room: { select: { number: true, cleaningStatus: true } }, roomType: { select: { code: true, nameEn: true, nameVi: true } }, payments: true, services: true, review: { select: { id: true } } } as const;
 
 @Injectable()
 export class BookingService {
@@ -20,9 +22,14 @@ export class BookingService {
     return this.safeBooking(b);
   }
 
-  private safeBooking<T extends { lookupTokenHash: string; payloadHash: string; clientRequestId: string; }>(b: T): Omit<T, 'lookupTokenHash' | 'payloadHash' | 'clientRequestId'> {
+  private safeBooking<T extends { lookupTokenHash: string; payloadHash: string; clientRequestId: string; }>(b: T): Omit<T, 'lookupTokenHash' | 'payloadHash' | 'clientRequestId'> & { paidVnd: number; balanceVnd: number; lateArrivalLimitAt: Date | null } {
     const { lookupTokenHash: _lookupTokenHash, payloadHash: _payloadHash, clientRequestId: _clientRequestId, ...safe } = b;
-    return safe;
+    const record = safe as typeof safe & { totalVnd?: number; cancelFeeVnd?: number; status?: string; payments?: { kind: string; amountVnd: number }[] };
+    const paidVnd = (record.payments ?? []).reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
+    const dueVnd = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(record.status ?? '') ? record.cancelFeeVnd ?? 0 : record.totalVnd ?? 0;
+    const arrival = record as typeof record & { ratePlan: string; paymentPolicySnapshot: unknown; checkIn: Date; checkOut: Date };
+    const lateArrivalLimitAt = arrival.status === 'CONFIRMED' ? lateArrivalLimit({ ...arrival, totalVnd: arrival.totalVnd ?? 0, paidVnd }) : null;
+    return { ...safe, paidVnd, balanceVnd: dueVnd - paidVnd, lateArrivalLimitAt };
   }
 
   async list(status?: string) {
@@ -48,13 +55,18 @@ export class BookingService {
   private customerBooking(b: Prisma.BookingGetPayload<{ include: typeof bookingInclude; }>) {
     const due = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(b.status) ? b.cancelFeeVnd : b.totalVnd;
     const paid = b.payments.reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
-    return { code: b.code, checkIn: b.checkIn, checkOut: b.checkOut, adults: b.adults, children: b.children, status: b.status, ratePlan: b.ratePlan, ratePolicy: bookedPolicy(b.ratePlan, b.ratePolicySnapshot), roomType: b.roomType, guest: { name: b.guest.name, email: b.guest.email }, totalVnd: b.totalVnd, roomTotalVnd: b.roomTotalVnd, discountVnd: b.discountVnd, extraTotalVnd: b.extraTotalVnd, cancelFeeVnd: b.cancelFeeVnd, dueVnd: due, paidVnd: paid, balanceVnd: due - paid, createdAt: b.createdAt, hasReview: !!b.review };
+    return { code: b.code, checkIn: b.checkIn, checkOut: b.checkOut, adults: b.adults, children: b.children, status: b.status, ratePlan: b.ratePlan, ratePolicy: bookedPolicy(b.ratePlan, b.ratePolicySnapshot), paymentPolicy: snapshot(b.paymentPolicySnapshot), paymentOrder: b.paymentOrder, noShowDeadlineAt: b.noShowDeadlineAt, expectedArrivalAt: b.expectedArrivalAt, arrivalContactRecorded: Boolean(b.expectedArrivalAt || b.lateArrivalNote), lateArrivalLimitAt: b.status === 'CONFIRMED' ? lateArrivalLimit({ ...b, paidVnd: paid }) : null, roomType: b.roomType, guest: { name: b.guest.name, email: b.guest.email }, totalVnd: b.totalVnd, roomTotalVnd: b.roomTotalVnd, discountVnd: b.discountVnd, extraTotalVnd: b.extraTotalVnd, cancelFeeVnd: b.cancelFeeVnd, dueVnd: due, paidVnd: paid, balanceVnd: due - paid, createdAt: b.createdAt, hasReview: !!b.review };
   }
   async create(dto: CustomerBookingDto, customerId?: string, actorId?: string) {
+    await this.expirePendingHolds();
     const dates = nights(dto.checkIn, dto.checkOut);
     if (dto.adults > 20) throw new BadRequestException('Invalid party size.');
     const plan = (dto.ratePlan ?? 'FLEXIBLE') as 'FLEXIBLE' | 'NON_REFUNDABLE';
-    const guarantee = dto.guaranteeMode ?? 'PAY_AT_HOTEL';
+    const config = actorId ? null : gatewayConfig();
+    const guarantee = actorId ? dto.guaranteeMode ?? 'PAY_AT_HOTEL' : 'HOLD';
+    if (!actorId && (!config || dto.guaranteeMode !== 'HOLD' || !dto.paymentChoice || !dto.paymentChannel || dto.policyVersion !== POLICY_VERSION || !dto.acceptedLocale || dto.acceptedTerms !== true)) throw new BadRequestException('Online payment and current booking terms are required.');
+    if (!actorId && plan === 'NON_REFUNDABLE' && dto.paymentChoice !== 'FULL') throw new BadRequestException('Full payment is required for this rate.');
+    if (!actorId && (dto.expectedTotalVnd === undefined || !dto.expectedRateKey)) throw new BadRequestException('A current booking quote is required.');
     const fingerprint = sha(JSON.stringify({ ...dto, guestEmail: dto.guestEmail.toLowerCase(), customerId: customerId ?? null, actorId: actorId ?? null }));
     const previous = await this.db.booking.findUnique({ where: { clientRequestId: dto.clientRequestId }, include: bookingInclude });
     if (previous) {
@@ -72,9 +84,7 @@ export class BookingService {
         await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${type.id}))`;
         const available = await this.hotel.freeRooms(tx, type.id, dates[0], day(dto.checkOut));
         if (available.length === 0) throw new ConflictException('No continuously available physical room for requested dates.');
-        if (dto.guaranteeMode === 'HOLD' && dto.extras?.length) throw new BadRequestException('Extras require a confirmed reservation.');
         const quotation = await this.hotel.quote(tx, type.id, dates, plan);
-        if (dto.expectedRateKey && dto.expectedRateKey !== sha(JSON.stringify([policyFingerprint(quotation.policy), quotation.lines]))) throw new ConflictException('Rates or rate policy changed. Please refresh your quote.');
         const extras = await this.extraQuote(tx, dto.extras ?? []);
         let discountVnd = 0;
         if (dto.promotionCode) {
@@ -91,6 +101,14 @@ export class BookingService {
         const totalVnd = quotation.totalVnd - discountVnd + extras.total;
         assertVnd(totalVnd);
         if (dto.expectedTotalVnd !== undefined && dto.expectedTotalVnd !== totalVnd) throw new ConflictException('Price changed. Please refresh your quote.');
+        const settings = await tx.hotelSettings.findUnique({ where: { id: 'dylan-grand-hotel' } });
+        const policy = paymentPolicy({ lines: quotation.lines, discount: discountVnd, total: totalVnd, rate: plan, choice: dto.paymentChoice, locale: dto.acceptedLocale, checkIn: dates[0], checkOut: day(dto.checkOut), checkInTime: settings?.checkInTime ?? '14:00', checkOutTime: settings?.checkOutTime ?? '12:00', freeHours: quotation.policy.freeCancellationHours });
+        if (dto.expectedRateKey && dto.expectedRateKey !== sha(JSON.stringify([policyFingerprint(quotation.policy), quotation.lines, discountVnd, extras.total, policy.checkInAt, policy.checkOutAt, POLICY_VERSION]))) throw new ConflictException('Rates or rate policy changed. Please refresh your quote.');
+        const expiresAt = new Date(Date.now() + HOLD_MINUTES * 60_000);
+        if (new Date(policy.checkOutAt) <= expiresAt) throw new BadRequestException('Stay dates have ended.');
+        // Staff walk-ins stay manual; Non-refundable must be guaranteed before confirmation.
+        if (actorId && plan === 'NON_REFUNDABLE' && guarantee !== 'HOLD') throw new BadRequestException('Non-refundable reservations require a paid hold.');
+        if (!actorId && policy.payNowVnd <= 0) throw new BadRequestException('Online payment requires a positive amount.');
         const account = customerId ? await tx.user.findUnique({ where: { id: customerId } }) : null;
         const associate = Boolean(account && account.email === dto.guestEmail.toLowerCase());
         const guest = associate
@@ -105,7 +123,9 @@ export class BookingService {
             code: bookingCode, clientRequestId: dto.clientRequestId, payloadHash: fingerprint, lookupTokenHash: sha(lookupToken), guestId: guest.id, roomTypeId: type.id, roomId: available[0].id,
             customerId, checkIn: dates[0], checkOut: day(dto.checkOut), adults: dto.adults, children: dto.children ?? 0,
             ratePlan: plan, specialRequests: dto.specialRequests, status: guarantee === 'HOLD' ? 'PENDING' : 'CONFIRMED',
-            holdExpiresAt: guarantee === 'HOLD' ? new Date(Date.now() + HOLD_MINUTES * 60_000) : null,
+            holdExpiresAt: guarantee === 'HOLD' ? expiresAt : null,
+            paymentPolicySnapshot: policy, termsAcceptedAt: new Date(), noShowDeadlineAt: noShowDeadline(new Date(policy.checkInAt), new Date(policy.checkOutAt)),
+            ...(config ? { paymentOrder: { create: { provider: config.provider, environment: config.environment, merchant: config.merchant, channel: dto.paymentChannel!, amountVnd: policy.payNowVnd, expiresAt } } } : {}),
             roomTotalVnd: quotation.totalVnd, discountVnd, extraTotalVnd: extras.total, totalVnd,
             services: { create: extras.lines.map(line => ({ clientRequestId: sha(`booking-extra:${dto.clientRequestId}:${line.serviceId}`), ...line })) },
             promoCode: dto.promotionCode,
@@ -114,7 +134,7 @@ export class BookingService {
         });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20_000 });
       if (actorId) await this.audit(actorId, 'CREATE_BOOKING', b.id, { code: b.code });
-      return { ...(actorId ? this.safeBooking(b) : this.customerBooking(b)), lookupToken, bookingPolicy: guarantee === 'PAY_AT_HOTEL' ? 'Confirmed, collect payment at hotel' : `${HOLD_MINUTES}-minute unpaid hold; staff must confirm before expiry` };
+      return { ...(actorId ? this.safeBooking(b) : this.customerBooking(b)), lookupToken, bookingPolicy: guarantee === 'PAY_AT_HOTEL' ? 'Confirmed, collect payment at hotel' : `${HOLD_MINUTES}-minute hold; payment required before confirmation` };
     } catch (err) {
       if (isSerializationFailure(err)) throw new ConflictException('Inventory changed concurrently; retry with SAME clientRequestId.');
       if (isUnique(err)) {
@@ -142,6 +162,7 @@ export class BookingService {
   }
 
   async quoteBooking(dto: BookingQuoteDto) {
+    await this.expirePendingHolds();
     const dates = nights(dto.checkIn, dto.checkOut);
     const type = await this.db.roomType.findUnique({ where: { code: dto.roomTypeCode } });
     if (!type?.isPublished || type.baseRateVnd <= 0) throw new NotFoundException('Room type is unavailable for booking.');
@@ -161,13 +182,23 @@ export class BookingService {
     assertVnd(room.totalVnd);
     const totalVnd = room.totalVnd - discountVnd + extras.total;
     assertVnd(totalVnd);
-    return { roomTotalVnd: room.totalVnd, discountVnd, extraTotalVnd: extras.total, totalVnd, nights: dates.length, availableRooms: free.length, ratePolicy: room.policy, rateLines: room.lines, rateKey: sha(JSON.stringify([policyFingerprint(room.policy), room.lines])) };
+    const settings = await this.db.hotelSettings.findUnique({ where: { id: 'dylan-grand-hotel' } });
+    const policy = paymentPolicy({ lines: room.lines, discount: discountVnd, total: totalVnd, rate: plan, checkIn: dates[0], checkOut: day(dto.checkOut), checkInTime: settings?.checkInTime ?? '14:00', checkOutTime: settings?.checkOutTime ?? '12:00', freeHours: room.policy.freeCancellationHours });
+    return { paymentPolicy: policy, roomTotalVnd: room.totalVnd, discountVnd, extraTotalVnd: extras.total, totalVnd, nights: dates.length, availableRooms: free.length, ratePolicy: room.policy, rateLines: room.lines, rateKey: sha(JSON.stringify([policyFingerprint(room.policy), room.lines, discountVnd, extras.total, policy.checkInAt, policy.checkOutAt, POLICY_VERSION])) };
   }
 
   async confirm(code: string, actorId: string) {
-    const result = await this.db.booking.updateMany({ where: { code, status: 'PENDING', holdExpiresAt: { gt: new Date() } }, data: { status: 'CONFIRMED', holdExpiresAt: null } });
-    if (!result.count) throw new ConflictException('Pending hold expired or booking not eligible for confirmation.');
-    await this.audit(actorId, 'CONFIRM_BOOKING', code);
+    const b = await this.requireBooking(code);
+    await this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${b.id}`}))`;
+      const current = await tx.booking.findUniqueOrThrow({ where: { id: b.id }, include: { payments: true, paymentOrder: true } });
+      if (current.paymentOrder) throw new ConflictException('Online bookings must be confirmed by verified payment.');
+      const paid = current.payments.reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
+      if (paid < (snapshot(current.paymentPolicySnapshot)?.requiredDepositVnd ?? 0)) throw new ConflictException('Required prepayment has not been received.');
+      const result = await tx.booking.updateMany({ where: { id: b.id, status: 'PENDING', holdExpiresAt: { gt: new Date() } }, data: { status: 'CONFIRMED', holdExpiresAt: null } });
+      if (!result.count) throw new ConflictException('Pending hold expired or booking not eligible for confirmation.');
+      await tx.auditLog.create({ data: { actorId, operation: 'CONFIRM_BOOKING', entity: 'Booking', entityId: b.id } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return this.get(code);
   }
 
@@ -177,7 +208,8 @@ export class BookingService {
     return b;
   }
 
-  async cancel(code: string, dto: CancelBookingDto, actorId?: string, customerId?: string) {
+  async cancel(code: string, dto: CancelBookingDto, actorId?: string, customerId?: string, hotelCaused = false) {
+    if (hotelCaused && !actorId) throw new ForbiddenException();
     return this.db.$transaction(async (tx) => {
       let b = await tx.booking.findUnique({ where: { code } });
       if (!b) throw new NotFoundException('Booking not found.');
@@ -189,19 +221,20 @@ export class BookingService {
       const fulfilled = await tx.serviceOrder.aggregate({ where: { bookingId: b.id, status: 'FULFILLED' }, _sum: { totalVnd: true } });
       const fulfilledVnd = fulfilled._sum.totalVnd ?? 0;
       const roomObligationVnd = Math.max(0, b.roomTotalVnd - b.discountVnd);
-      const firstNight = (b.rateSnapshot as { amountVnd: number; }[])[0]?.amountVnd ?? b.roomTotalVnd;
+      const firstNight = snapshot(b.paymentPolicySnapshot)?.firstNightAmountVnd ?? (b.rateSnapshot as { amountVnd: number; }[])[0]?.amountVnd ?? b.roomTotalVnd;
       const policy = bookedPolicy(b.ratePlan, b.ratePolicySnapshot);
-      const cutoff = new Date(b.checkIn.valueOf() + (14 - 7 - (policy.freeCancellationHours ?? 0)) * 3600_000);
-      const roomFee = b.status === 'PENDING' ? 0 : policy.freeCancellationHours !== null && new Date() < cutoff ? 0 : feeAmount(policy.lateFee, firstNight, roomObligationVnd);
-      const fee = roomFee + fulfilledVnd;
+      const cutoff = new Date(snapshot(b.paymentPolicySnapshot)?.cancellationDeadlineAt ?? b.checkIn.valueOf() + (14 - 7 - (policy.freeCancellationHours ?? 0)) * 3600_000);
+      const roomFee = b.status === 'PENDING' ? 0 : policy.freeCancellationHours !== null && new Date() <= cutoff ? 0 : feeAmount(policy.lateFee, firstNight, roomObligationVnd);
+      const fee = hotelCaused ? 0 : b.status === 'CONFIRMED' && b.ratePlan === 'NON_REFUNDABLE' && snapshot(b.paymentPolicySnapshot) ? b.totalVnd : roomFee + fulfilledVnd;
+      if (b.status === 'PENDING') await this.releasePending(tx, b.id, b.promoCode, 'CANCELLED');
       await tx.serviceOrder.updateMany({ where: { bookingId: b.id, status: 'REQUESTED' }, data: { status: 'CANCELLED' } });
       const result = await tx.booking.updateMany({ where: { id: b.id, status: b.status }, data: { status: 'CANCELLED', cancelFeeVnd: fee } });
       if (!result.count) throw new ConflictException('Booking status has changed.');
-      await tx.auditLog.create({ data: { actorId: actorId ?? customerId ?? null, operation: 'CANCEL_BOOKING', entity: 'Booking', entityId: b.id, detail: { reason: dto.reason, feeVnd: fee } } });
+      await tx.auditLog.create({ data: { actorId: actorId ?? customerId ?? null, operation: hotelCaused ? 'HOTEL_CANCEL_BOOKING' : 'CANCEL_BOOKING', entity: 'Booking', entityId: b.id, detail: { reason: dto.reason, feeVnd: fee } } });
       const paid = await tx.paymentTransaction.aggregate({ where: { bookingId: b.id, kind: 'PAYMENT' }, _sum: { amountVnd: true } });
       const refunds = await tx.paymentTransaction.aggregate({ where: { bookingId: b.id, kind: 'REFUND' }, _sum: { amountVnd: true } });
       const netPaid = (paid._sum.amountVnd ?? 0) - (refunds._sum.amountVnd ?? 0);
-      return { code, status: 'CANCELLED', cancellationFeeVnd: fee, refundDueVnd: Math.max(0, netPaid - fee), message: 'Cancellation recorded; refunds are manual separate transactions.' };
+      return { code, status: 'CANCELLED', cancellationFeeVnd: fee, refundDueVnd: Math.max(0, netPaid - fee), message: 'Cancellation recorded; eligible refunds require manager approval.' };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
@@ -235,9 +268,16 @@ export class BookingService {
     if (b.checkIn.toISOString().slice(0, 10) > hotelToday()) throw new ConflictException('Early check-in requires an approved date change.');
     await this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${b.roomTypeId}))`;
-      const current = await tx.booking.findUnique({ where: { id: b.id }, include: { room: true } });
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${b.id}`}))`;
+      const current = await tx.booking.findUnique({ where: { id: b.id }, include: { room: true, payments: true } });
       if (!current || current.status !== 'CONFIRMED') throw new ConflictException('Booking already changed.');
-      if (current.checkOut.toISOString().slice(0, 10) <= hotelToday()) throw new ConflictException('Stay dates have ended.');
+      const payment = snapshot(current.paymentPolicySnapshot);
+      if (payment && new Date(payment.checkOutAt) <= new Date() || !payment && current.checkOut.toISOString().slice(0, 10) <= hotelToday()) throw new ConflictException('Stay dates have ended.');
+      if (current.noShowDeadlineAt && current.noShowDeadlineAt <= new Date() && !current.expectedArrivalAt && !current.lateArrivalNote) throw new ConflictException('No-show deadline has passed. Review the reservation.');
+      if (payment && new Date(payment.checkInAt) > new Date()) throw new ConflictException('Check-in time has not arrived.');
+      const paidVnd = current.payments.reduce((sum, item) => sum + (item.kind === 'PAYMENT' ? item.amountVnd : -item.amountVnd), 0);
+      if ((current.expectedArrivalAt || current.lateArrivalNote) && lateArrivalLimit({ ...current, paidVnd }) <= new Date()) throw new ConflictException('Late-arrival payment coverage has expired. Review the reservation.');
+      if (payment && paidVnd < current.totalVnd) throw new ConflictException('Collect the outstanding balance before check-in.');
       const occupied = await tx.booking.count({ where: { roomId: current.roomId, status: 'CHECKED_IN', id: { not: current.id } } });
       if (occupied) throw new ConflictException('Room is still occupied.');
       if (current.room.cleaningStatus !== 'INSPECTED' || !current.room.sellable) throw new ConflictException('Room not inspected or not sellable.');
@@ -269,19 +309,19 @@ export class BookingService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  async noShow(code: string, dto: NoShowDto, actorId: string) {
+  async noShow(code: string, dto: NoShowDto, actorId?: string) {
     const b = await this.requireBooking(code);
     if (b.status !== 'CONFIRMED') throw new ConflictException('No-show only applies to confirmed arrivals.');
-    if (hotelToday() <= b.checkIn.toISOString().slice(0, 10)) throw new ConflictException('No-show cutoff: 00:00 hotel local time on day after arrival.');
-    if (b.expectedArrivalAt && b.expectedArrivalAt > new Date()) throw new ConflictException('Late-arrival guarantee is still active.');
+    if (!actorId && (b.expectedArrivalAt || b.lateArrivalNote)) throw new ConflictException('Late arrival requires staff review.');
     const fee = await this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${b.id}`}))`;
       const current = await tx.booking.findUniqueOrThrow({ where: { id: b.id } });
-      if (current.status !== 'CONFIRMED' || (current.expectedArrivalAt && current.expectedArrivalAt > new Date())) throw new ConflictException('Booking status has changed.');
-      const firstNight = (current.rateSnapshot as { amountVnd: number; }[])[0]?.amountVnd ?? current.roomTotalVnd;
+      const deadline = current.noShowDeadlineAt ?? noShowDeadline(hotelInstant(current.checkIn, '14:00'), hotelInstant(current.checkOut, '12:00'));
+      if (current.status !== 'CONFIRMED' || effectiveNoShowDeadline(deadline, current.expectedArrivalAt) > new Date() || ((current.expectedArrivalAt || current.lateArrivalNote) && !actorId)) throw new ConflictException('No-show deadline has not passed or late arrival requires review.');
+      const firstNight = snapshot(current.paymentPolicySnapshot)?.firstNightAmountVnd ?? (current.rateSnapshot as { amountVnd: number; }[])[0]?.amountVnd ?? current.roomTotalVnd;
       const fulfilled = await tx.serviceOrder.aggregate({ where: { bookingId: b.id, status: 'FULFILLED' }, _sum: { totalVnd: true } });
       const roomObligation = Math.max(0, current.roomTotalVnd - current.discountVnd);
-      const feeVnd = feeAmount(bookedPolicy(current.ratePlan, current.ratePolicySnapshot).noShowFee, firstNight, roomObligation) + (fulfilled._sum.totalVnd ?? 0);
+      const feeVnd = current.ratePlan === 'NON_REFUNDABLE' && snapshot(current.paymentPolicySnapshot) ? current.totalVnd : feeAmount(bookedPolicy(current.ratePlan, current.ratePolicySnapshot).noShowFee, firstNight, roomObligation) + (fulfilled._sum.totalVnd ?? 0);
       const changed = await tx.booking.updateMany({ where: { id: b.id, status: 'CONFIRMED' }, data: { status: 'NO_SHOW', cancelFeeVnd: feeVnd } });
       if (!changed.count) throw new ConflictException('Status already changed.');
       await tx.serviceOrder.updateMany({ where: { bookingId: b.id, status: 'REQUESTED' }, data: { status: 'CANCELLED' } });
@@ -294,16 +334,23 @@ export class BookingService {
   async noteLateArrival(code: string, dto: LateArrivalDto, actorId: string) {
     const b = await this.requireBooking(code);
     if (b.status !== 'CONFIRMED') throw new ConflictException('Only confirmed arrivals can specify late arrival.');
-    const expected = new Date(dto.expectedArrivalAt);
-    const checkOutLocal = new Date(b.checkOut.valueOf() - 7 * 3600_000 + 12 * 3600_000);
-    if (!Number.isFinite(expected.valueOf()) || expected < new Date() || expected >= checkOutLocal) {
-      throw new BadRequestException('Expected arrival must be in future and before check-out.');
-    }
+    const expected = dto.expectedArrivalAt === undefined ? null : new Date(dto.expectedArrivalAt);
+    if (expected && !Number.isFinite(expected.valueOf())) throw new BadRequestException('Expected arrival must be in future and before check-out.');
     await this.db.$transaction(async tx => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${b.id}`}))`;
-      const result = await tx.booking.updateMany({ where: { id: b.id, status: 'CONFIRMED' }, data: { expectedArrivalAt: expected } });
+      const current = await tx.booking.findUniqueOrThrow({ where: { id: b.id }, include: { payments: true } });
+      if (current.status !== 'CONFIRMED') throw new ConflictException('Only confirmed arrivals can specify late arrival.');
+      const now = new Date();
+      const policy = snapshot(current.paymentPolicySnapshot);
+      const checkInAt = new Date(policy?.checkInAt ?? hotelInstant(current.checkIn, '14:00').toISOString());
+      const checkOutAt = new Date(policy?.checkOutAt ?? hotelInstant(current.checkOut, '12:00').toISOString());
+      if (expected && (expected <= now || expected < checkInAt || expected >= checkOutAt)) throw new BadRequestException('Expected arrival must be in future and before check-out.');
+      const paidVnd = current.payments.reduce((sum, item) => sum + (item.kind === 'PAYMENT' ? item.amountVnd : -item.amountVnd), 0);
+      const limit = lateArrivalLimit({ ...current, paidVnd });
+      if (expected && expected >= limit) throw new ConflictException('Expected arrival exceeds paid room-night coverage. Collect additional payment first.');
+      const result = await tx.booking.updateMany({ where: { id: b.id, status: 'CONFIRMED' }, data: { ...(expected ? { expectedArrivalAt: expected } : {}), lateArrivalNote: dto.reason } });
       if (!result.count) throw new ConflictException('Booking status has changed.');
-      await tx.auditLog.create({ data: { actorId, operation: 'EXPECTED_LATE_ARRIVAL', entity: 'Booking', entityId: b.id, detail: { expectedArrivalAt: expected.toISOString(), reason: dto.reason } } });
+      await tx.auditLog.create({ data: { actorId, operation: expected ? 'EXPECTED_LATE_ARRIVAL' : 'ARRIVAL_CONTACT_RECORDED', entity: 'Booking', entityId: b.id, detail: { expectedArrivalAt: (expected ?? current.expectedArrivalAt)?.toISOString() ?? null, reason: dto.reason, contactMethod: dto.contactMethod ?? 'OTHER', lateArrivalLimitAt: limit.toISOString(), paidVnd, policyVersion: policy?.version ?? 'legacy' } } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return this.get(code);
   }
@@ -311,6 +358,7 @@ export class BookingService {
   async extend(code: string, dto: ExtendStayDto, actorId: string) {
     const b = await this.requireBooking(code);
     if (!['CONFIRMED', 'CHECKED_IN'].includes(b.status)) throw new ConflictException('Booking cannot be extended.');
+    if (b.status === 'CONFIRMED' && snapshot(b.paymentPolicySnapshot)) throw new ConflictException('Pre-arrival changes require a new booking quote and guest agreement.');
     if (dto.checkOut <= b.checkOut.toISOString().slice(0, 10)) throw new BadRequestException('Extension date must be later.');
     nights(b.checkIn.toISOString().slice(0, 10), dto.checkOut, true);
     const extraDates = nights(b.checkOut.toISOString().slice(0, 10), dto.checkOut, true);
@@ -328,6 +376,7 @@ export class BookingService {
         where: { id: b.id }, data: {
           checkOut: day(dto.checkOut), roomTotalVnd: current.roomTotalVnd + extra.totalVnd,
           totalVnd: current.totalVnd + extra.totalVnd, rateSnapshot,
+          ...(snapshot(current.paymentPolicySnapshot) ? { paymentPolicySnapshot: { ...snapshot(current.paymentPolicySnapshot)!, checkOutAt: hotelInstant(day(dto.checkOut), new Date(new Date(snapshot(current.paymentPolicySnapshot)!.checkOutAt).valueOf() + 7 * 3600_000).toISOString().slice(11, 16)).toISOString() } } : {}),
         }
       });
       await tx.auditLog.create({ data: { actorId, operation: 'EXTEND_STAY', entity: 'Booking', entityId: b.id, detail: { newCheckOut: dto.checkOut, extraTotalVnd: extra.totalVnd } } });
@@ -344,13 +393,34 @@ export class BookingService {
     return {
       date: today,
       arrivals: rows.filter((b) => b.status === 'CONFIRMED' && b.checkIn.toISOString().slice(0, 10) <= today),
+      upcoming: rows.filter((b) => b.status === 'CONFIRMED' && b.checkIn.toISOString().slice(0, 10) > today),
       inHouse: rows.filter((b) => b.status === 'CHECKED_IN'),
       departures: rows.filter((b) => b.status === 'CHECKED_IN' && b.checkOut.toISOString().slice(0, 10) <= today),
     };
   }
 
-  private async expirePendingHolds(): Promise<void> {
-    await this.db.booking.updateMany({ where: { status: 'PENDING', holdExpiresAt: { lte: new Date() } }, data: { status: 'EXPIRED' } });
+  private async releasePending(tx: Prisma.TransactionClient, id: string, promoCode: string | null, status: 'EXPIRED' | 'CANCELLED') {
+    if (promoCode) {
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`promo-${promoCode}`}))`;
+      await tx.promotion.updateMany({ where: { code: promoCode, usageCount: { gt: 0 } }, data: { usageCount: { decrement: 1 } } });
+    }
+    await tx.serviceOrder.updateMany({ where: { bookingId: id, status: 'REQUESTED' }, data: { status: 'CANCELLED' } });
+    await tx.paymentOrder.updateMany({ where: { bookingId: id, status: 'PENDING' }, data: { status } });
+  }
+  async expirePendingHolds(): Promise<void> {
+    const candidates = await this.db.booking.findMany({ where: { status: 'PENDING', holdExpiresAt: { lte: new Date() } }, select: { id: true }, take: 100 });
+    for (const candidate of candidates) await this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${candidate.id}`}))`;
+      const b = await tx.booking.findUniqueOrThrow({ where: { id: candidate.id } });
+      if (b.status !== 'PENDING' || !b.holdExpiresAt || b.holdExpiresAt > new Date()) return;
+      await tx.booking.update({ where: { id: b.id }, data: { status: 'EXPIRED' } });
+      await this.releasePending(tx, b.id, b.promoCode, 'EXPIRED');
+      await tx.auditLog.create({ data: { operation: 'EXPIRE_HOLD', entity: 'Booking', entityId: b.id } });
+    });
+  }
+  async processNoShows() {
+    const candidates = await this.db.booking.findMany({ where: { status: 'CONFIRMED', noShowDeadlineAt: { lte: new Date() }, expectedArrivalAt: null, lateArrivalNote: null }, select: { code: true }, take: 100 });
+    for (const b of candidates) { try { await this.noShow(b.code, { reason: 'Arrival deadline passed without contact' }); } catch (err) { if (!(err instanceof ConflictException)) throw err; } }
   }
 
   private audit(actorId: string | undefined, operation: string, entityId: string, detail?: object) {

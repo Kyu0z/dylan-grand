@@ -343,6 +343,18 @@ export class CustomerBookingDto extends SearchDatesDto {
   @IsOptional()
   @IsIn(['PAY_AT_HOTEL', 'HOLD'])
   guaranteeMode?: string;
+  @IsOptional()
+  @IsIn(['DEPOSIT', 'FULL'])
+  paymentChoice?: 'DEPOSIT' | 'FULL';
+  @IsOptional()
+  @IsIn(['VNPAYQR', 'VNBANK', 'INTCARD'])
+  paymentChannel?: 'VNPAYQR' | 'VNBANK' | 'INTCARD';
+  @IsOptional()
+  @IsIn(['en', 'vi'])
+  acceptedLocale?: 'en' | 'vi';
+  @IsOptional()
+  @IsString()
+  policyVersion?: string;
   @ApiPropertyOptional({ example: 'WELCOME10' })
   @IsOptional()
   @Matches(/^[A-Z0-9_-]{3,32}$/)
@@ -599,9 +611,13 @@ export class FolioAdjustmentDto {
   reason!: string;
 }
 export class LateArrivalDto {
-  @ApiProperty({ example: '2026-12-05T02:00:00.000Z', description: 'Expected arrival date-time in ISO 8601 UTC' })
+  @IsOptional()
+  @IsIn(['PHONE', 'EMAIL', 'OTHER'])
+  contactMethod?: string;
+  @ApiProperty({ example: '2026-12-05T02:00:00.000Z', description: 'Optional agreed arrival date-time in ISO 8601 UTC; omit to record contact without an agreement', required: false })
+  @IsOptional()
   @IsString()
-  expectedArrivalAt!: string;
+  expectedArrivalAt?: string;
   @ApiProperty({ example: 'Flight delayed' })
   @IsString()
   @MinLength(3)

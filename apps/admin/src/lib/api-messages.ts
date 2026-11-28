@@ -1,6 +1,28 @@
 // Stable server messages are translated at render time, so existing toasts react
 // to language changes. Unknown future messages stay readable in their original language.
 const viMessages: Record<string, string> = {
+  "Expected arrival exceeds paid room-night coverage. Collect additional payment first.": "Giờ đến vượt quá số đêm đã thanh toán. Vui lòng thu thêm tiền trước.",
+  "Late-arrival payment coverage has expired. Review the reservation.": "Đã hết hạn giữ phòng theo khoản đã thanh toán. Vui lòng kiểm tra đặt phòng.",
+  "Online payment and current booking terms are required.": "Yêu cầu thanh toán trực tuyến và chấp nhận điều khoản hiện hành.",
+  "Full payment is required for this rate.": "Gói giá này yêu cầu thanh toán toàn bộ.",
+  "A current booking quote is required.": "Cần báo giá đặt phòng hiện hành.",
+  "Payment provider is unavailable.": "Cổng thanh toán chưa khả dụng.",
+  "Payment hold is no longer active.": "Thời hạn giữ phòng thanh toán đã hết.",
+  "Online bookings must be confirmed by verified payment.": "Đặt phòng trực tuyến cần xác minh thanh toán trước khi xác nhận.",
+  "Required prepayment has not been received.": "Chưa nhận đủ khoản trả trước bắt buộc.",
+  "Collect the outstanding balance before check-in.": "Thu đủ số dư trước khi nhận phòng.",
+  "Check-in time has not arrived.": "Chưa đến giờ nhận phòng.",
+  "No-show deadline has not passed or late arrival requires review.": "Chưa đến hạn không đến hoặc cần kiểm tra khách báo đến muộn.",
+  "No-show deadline has passed. Review the reservation.": "Đã quá hạn nhận phòng. Kiểm tra lại đặt phòng.",
+  "Refund exceeds refundable balance.": "Khoản hoàn vượt số dư được hoàn.",
+  "Existing refund requires reconciliation.": "Yêu cầu hoàn tiền trước đó cần đối soát.",
+  "Rate policy is fixed for this version.": "Chính sách giá cố định theo phiên bản hiện hành.",
+  "Online holds require verified online payment.": "Giữ phòng trực tuyến yêu cầu thanh toán đã xác minh.",
+  "Use the online refund workflow for this reservation.": "Sử dụng luồng hoàn tiền trực tuyến cho đặt phòng này.",
+  "Non-refundable reservations require a paid hold.": "Gói không hoàn tiền cần thu tiền trước khi xác nhận.",
+  "Pre-arrival changes require a new booking quote and guest agreement.": "Thay đổi trước khi đến cần báo giá mới và sự đồng ý của khách.",
+  "Cancellation recorded; eligible refunds require manager approval.": "Đã hủy đặt phòng; khoản đủ điều kiện hoàn cần quản lý phê duyệt.",
+
   "Pricing changed or dates overlap. Refresh and retry.": "Giá đã thay đổi hoặc ngày bị trùng. Tải lại và thử lại.",
   "Cannot change past rates.": "Không thể sửa giá ngày đã qua.",
   "Edit the special rate period instead.": "Hãy chỉnh sửa đợt giá đặc biệt tương ứng.",

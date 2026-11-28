@@ -240,6 +240,7 @@ export default function AccountPage() {
                 finally { setPending(false); }
               }} />
             </div>}
+            {(mode === 'register' || mode === 'login') && <p className="body-copy mt-4 text-center text-xs"><Link className="underline" href="/terms-and-conditions">{locale === 'vi' ? 'Điều khoản và điều kiện' : 'Terms & Conditions'}</Link> · <Link className="underline" href="/privacy-policy">{locale === 'vi' ? 'Chính sách bảo mật' : 'Privacy Policy'}</Link></p>}
             <div className={`account-auth-alternative ${(mode === 'forgot' || mode === 'reset') ? 'account-auth-alternative-back' : ''}`}>
               {(mode === 'forgot' || mode === 'reset') ? (
                 <button type="button" disabled={pending} className="account-auth-back line-link" onClick={() => changeMode('login')}>

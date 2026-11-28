@@ -305,6 +305,7 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
           </div>
         </div>
         <div className="flex flex-wrap justify-between gap-5 pt-8 text-[10px] tracking-widest text-surface/60">
+          <div className="flex flex-wrap gap-x-5 gap-y-3 text-xs">{[['/booking-policy', 'Booking & Cancellation Policy', 'Chính sách đặt phòng và hủy phòng'], ['/terms-and-conditions', 'Terms & Conditions', 'Điều khoản và điều kiện'], ['/privacy-policy', 'Privacy Policy', 'Chính sách bảo mật'], ['/cookie-policy', 'Cookie Policy', 'Chính sách cookie']].map(([href, en, vi]) => <Link key={href} href={href}>{locale === 'vi' ? vi : en}</Link>)}</div>
           <span>© {new Date().getFullYear()} <T>{"DYLAN GRAND HOTEL"}</T></span>
 
         </div>

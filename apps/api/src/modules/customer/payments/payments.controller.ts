@@ -1,10 +1,24 @@
-import { Controller, Get } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
-
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Ip } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { IsIn, IsOptional, IsString, Length } from 'class-validator';
+import { OnlinePaymentService } from '../../../core/online-payment.service';
+import { SessionUser } from '../../../common/auth/auth.guard';
+class PaymentAccessDto {
+  @IsOptional() @IsString() @Length(32, 128) lookupToken?: string;
+}
+class SimulatePaymentDto extends PaymentAccessDto {
+  @IsIn(['SUCCESS', 'FAILURE']) outcome!: 'SUCCESS' | 'FAILURE';
+}
 @ApiTags('Customer · Payments')
 @Controller('payments')
 export class CustomerPaymentsController {
-  @Get('methods')
-  @ApiOperation({ summary: '[LIVE POLICY] Available payment methods', description: 'No online payment gateway integrated. Manual payments are performed by staff on the Admin API.' })
-  methods() { return { methods: ['PAY_AT_HOTEL'], onlineGatewayEnabled: false, cardPaymentsEnabled: false, statement: 'This API does not charge credit cards.' }; }
+  constructor(private readonly payments: OnlinePaymentService) { }
+  @Get('methods') methods() { return this.payments.methods(); }
+  @Post(':code/start') start(@Param('code') code: string, @Body() dto: PaymentAccessDto, @Req() req: { user?: SessionUser }, @Ip() ip: string) {
+    return this.payments.start(code, dto.lookupToken, req.user?.role === 'CUSTOMER' ? req.user.id : undefined, ip);
+  }
+  @Post(':code/simulate') simulate(@Param('code') code: string, @Body() dto: SimulatePaymentDto, @Req() req: { user?: SessionUser }) {
+    return this.payments.simulate(code, dto.lookupToken, req.user?.role === 'CUSTOMER' ? req.user.id : undefined, dto.outcome);
+  }
+  @Get('vnpay/ipn') @HttpCode(200) ipn(@Query() query: Record<string, unknown>) { return this.payments.ipn(query); }
 }

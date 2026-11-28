@@ -47,6 +47,12 @@ export const statusText: Record<string, Localized> = {
   PAID: L('Paid', 'Đã thanh toán'),
   UNPAID: L('Unpaid', 'Chưa thanh toán'),
   PARTIALLY_PAID: L('Partially paid', 'Thanh toán một phần'),
+  REFUND_PENDING: L('Refund pending', 'Chờ hoàn tiền'),
+  REVIEW_REQUIRED: L('Review required', 'Cần đối soát'),
+  SUCCEEDED: L('Succeeded', 'Thành công'),
+  PROCESSING: L('Processing', 'Đang xử lý'),
+  VNPAY: L('VNPAY sandbox', 'VNPAY thử nghiệm'),
+  MOCK: L('Mock test', 'Giả lập'),
   REFUNDED: L('Refunded', 'Đã hoàn tiền'),
   PARTIALLY_REFUNDED: L('Partially refunded', 'Hoàn tiền một phần'),
 };
@@ -139,6 +145,7 @@ export type Field = {
   required?: boolean;
   min?: number;
   minDate?: string;
+  maxDate?: string;
   max?: number;
   maxLength?: number;
   choices?: {
@@ -208,6 +215,10 @@ function ActionDialog({ action, onClose, onDone }: {
       }
       if ((f.kind === 'date' || f.kind === 'datetime-local') && v !== '' && !validPickerValue(str(v), f.kind === 'datetime-local')) {
         notify(t(L('Invalid date or time.', 'Ngày hoặc giờ không hợp lệ.')), true);
+        return;
+      }
+      if ((f.kind === 'date' || f.kind === 'datetime-local') && v !== '' && ((f.minDate && str(v) < f.minDate) || (f.maxDate && str(v) > f.maxDate))) {
+        notify(t(L('Date or time is outside the allowed range.', 'Ngày giờ nằm ngoài phạm vi cho phép.')), true);
         return;
       }
       if (f.kind === 'promotion-code' && str(v).trim() && !/^[A-Z0-9_-]{3,32}$/.test(str(v).trim().toUpperCase())) {
@@ -311,7 +322,7 @@ function ActionDialog({ action, onClose, onDone }: {
     return (f.kind === 'images' || f.kind === 'service-image') ? (<ImageUpload multiple={f.kind === 'images'} key={f.key} label={label} images={str(value).split('\n').filter(Boolean)} busy={busy} onFiles={files => upload(f.key, files)} onImagesChange={images => change(f.key, images.join('\n'))} onInvalid={message => notify(message, true)} />) : f.kind === 'check' ? <label className="live-check" key={f.key}>
       <input type="checkbox" checked={Boolean(value)} onChange={e => change(f.key, e.target.checked)} />
       {label}
-    </label> : f.kind === 'select' ? <NativeSelect key={f.key} label={label} value={str(value)} choices={(f.choices ?? []).map(c => ({ value: c.value, label: t(c.label) }))} onChange={e => change(f.key, e.target.value)} /> : f.kind === 'textarea' ? <TextArea key={f.key} label={label} value={str(value)} maxLength={f.maxLength} required={f.required !== false} onChange={e => change(f.key, e.target.value)} /> : <TextInput key={f.key} label={label} type={f.kind ?? 'text'} value={str(value)} required={f.required !== false} min={dateMinimum ?? f.minDate ?? f.min} max={f.max} maxLength={f.maxLength} step={f.kind === 'number' ? 1 : undefined} onChange={e => change(f.key, e.target.value)} />;
+    </label> : f.kind === 'select' ? <NativeSelect key={f.key} label={label} value={str(value)} choices={(f.choices ?? []).map(c => ({ value: c.value, label: t(c.label) }))} onChange={e => change(f.key, e.target.value)} /> : f.kind === 'textarea' ? <TextArea key={f.key} label={label} value={str(value)} maxLength={f.maxLength} required={f.required !== false} onChange={e => change(f.key, e.target.value)} /> : <TextInput key={f.key} label={label} type={f.kind ?? 'text'} value={str(value)} required={f.required !== false} min={dateMinimum ?? f.minDate ?? f.min} max={f.maxDate ?? f.max} maxLength={f.maxLength} step={f.kind === 'number' ? 1 : undefined} onChange={e => change(f.key, e.target.value)} />;
   };
   const pairs: Record<string, string> = { startDate: 'endDate', checkIn: 'checkOut', startsAt: 'endsAt' };
   const renderedFields: ReactNode[] = [];

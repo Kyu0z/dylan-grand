@@ -29,12 +29,12 @@ export class FinanceService {
     const dueVnd = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(b.status) ? b.cancelFeeVnd : b.totalVnd;
     const totals = this.sums(b.payments);
     const balanceVnd = dueVnd - totals.netReceived;
-    const paymentStatus = totals.refunded > 0 ? (totals.netReceived <= 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED') :
+    const paymentStatus = balanceVnd < 0 ? 'REFUND_PENDING' : totals.refunded > 0 ? (totals.netReceived <= 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED') :
       totals.netReceived <= 0 ? 'UNPAID' : balanceVnd <= 0 ? 'PAID' : 'PARTIALLY_PAID';
     return {
       code, bookingStatus: b.status, dueVnd, roomTotalVnd: b.roomTotalVnd, discountVnd: b.discountVnd,
       extraTotalVnd: b.extraTotalVnd, cancellationFeeVnd: b.cancelFeeVnd, ...totals, balanceVnd, paymentStatus,
-      services: b.services, adjustments: b.adjustments, transactions: b.payments
+      paymentOrder: await this.db.paymentOrder.findUnique({ where: { bookingId: b.id }, select: { provider: true, status: true, amountVnd: true } }), services: b.services, adjustments: b.adjustments, transactions: b.payments
     };
   }
   async adjustFolio(code: string, dto: FolioAdjustmentDto, actorId: string) {
@@ -54,7 +54,8 @@ export class FinanceService {
         }
       }
       const current = await tx.booking.findUnique({ where: { id: booking.id } });
-      if (!current || !['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(current.status) || current.totalVnd + dto.amountVnd < 0)
+      if (await tx.onlineRefundRequest.count({ where: { paymentOrder: { bookingId: booking.id }, status: { in: ['PROCESSING', 'REVIEW_REQUIRED'] } } })) throw new ConflictException('Existing refund requires reconciliation.');
+      if (!current || !['CONFIRMED', 'CHECKED_IN'].includes(current.status) || current.totalVnd + dto.amountVnd < 0)
         throw new ConflictException('Adjustment would make folio negative.');
       assertVnd(current.totalVnd + dto.amountVnd);
       await tx.folioAdjustment.create({ data: { bookingId: booking.id, amountVnd: dto.amountVnd, reason: dto.reason, actorId, idempotencyKey: dto.idempotencyKey } });
@@ -79,6 +80,7 @@ export class FinanceService {
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${b.id}`}))`;
       const current = await tx.booking.findUniqueOrThrow({ where: { id: b.id } });
+      if (current.status === 'PENDING' && await tx.paymentOrder.findUnique({ where: { bookingId: b.id } })) throw new ConflictException('Online holds require verified online payment.');
       const transactions = await tx.paymentTransaction.findMany({ where: { bookingId: b.id } });
       const totals = this.sums(transactions);
       if (current.status === 'EXPIRED' || (current.status === 'PENDING' && current.holdExpiresAt && current.holdExpiresAt <= new Date()))
@@ -112,6 +114,7 @@ export class FinanceService {
     await this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${b.id}`}))`;
       const current = await tx.booking.findUniqueOrThrow({ where: { id: b.id } });
+      if (await tx.paymentOrder.findUnique({ where: { bookingId: b.id } })) throw new ConflictException('Use the online refund workflow for this reservation.');
       const transactions = await tx.paymentTransaction.findMany({ where: { bookingId: b.id } });
       const totals = this.sums(transactions);
       const due = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(current.status) ? current.cancelFeeVnd : current.totalVnd;
