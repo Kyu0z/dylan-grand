@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { ImageUpload } from './image-upload';
 import { IMAGE_ACCEPT, readImageFile } from '../lib/image-upload';
 import { useLocale } from '../lib/locale';
-import { L, formatMoney, type Language } from '../lib/domain';
+import { L, formatMoney } from '../lib/domain';
 const paths: Record<string, ReactNode> = {
   grid: <>
     <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -818,6 +818,3 @@ export function IconAction({ label, name, onClick, danger = false }: {
     <Icon name={name} />
   </button>;
 }
-export const paidMessage = (language: Language) => language === 'en'
-  ? 'Demo data only — no transactions are processed.'
-  : 'Chỉ là dữ liệu mẫu — không có giao dịch thực tế.';

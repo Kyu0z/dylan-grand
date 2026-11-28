@@ -161,7 +161,7 @@ export default function HomePage() {
         </div>
         <div className="max-w-[540px]">
           <p className="body-copy text-[16px]">
-            <T>{'Dylan Grand Hotel is imagined as a quietly elegant retreat, where English charm, tactile interiors and contemporary comfort feel perfectly in step.'}</T>
+            <T>{'Dylan Grand Hotel is a quietly elegant retreat, where English charm, tactile interiors and contemporary comfort feel perfectly in step.'}</T>
           </p>
           <p className="body-copy mt-5">
             <T>{'From leisurely breakfasts to softly lit evenings, every detail is composed to feel intuitive, restful and deeply personal.'}</T>
