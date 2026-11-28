@@ -17,7 +17,7 @@ export const policies: Record<string, PolicyPageData> = {
       section('Website & accounts', 'Website và tài khoản', 'Provide accurate details, protect your credentials and private booking keys, and do not misuse the service.', 'Cung cấp thông tin chính xác, bảo vệ thông tin đăng nhập và mã tra cứu riêng, không lạm dụng dịch vụ.'),
       section('Pricing & reservations', 'Giá và đặt phòng', 'Prices depend on dates, room availability, selected rate and extras. Review the final quotation and booking policy before payment.', 'Giá phụ thuộc ngày, tồn phòng, gói giá và dịch vụ. Kiểm tra báo giá cuối cùng và chính sách đặt phòng trước khi thanh toán.'),
       section('Payment & responsibilities', 'Thanh toán và trách nhiệm', 'Please contact reception for reservation changes, complaints or payment discrepancies. The hotel is responsible for addressing its own service failures and erroneous charges.', 'Vui lòng liên hệ lễ tân khi cần thay đổi đặt phòng, khiếu nại hoặc xử lý sai lệch thanh toán. Khách sạn có trách nhiệm xử lý lỗi dịch vụ và các khoản thu sai do mình gây ra.'),
-      section('Changes to terms', 'Thay đổi điều khoản', 'A reservation remains subject to the version of the booking policy and rate conditions accepted at the time of booking.', 'Mỗi đặt phòng áp dụng phiên bản chính sách đặt phòng và điều kiện gói giá đã được chấp nhận tại thời điểm đặt.'),
+      section('Changes to terms', 'Thay đổi điều khoản', 'The booking policy and rate conditions accepted at the time of booking continue to apply to your reservation.', 'Đặt phòng của bạn tiếp tục áp dụng chính sách và điều kiện gói giá đã được chấp nhận tại thời điểm đặt.'),
     ]
   },
   privacy: {

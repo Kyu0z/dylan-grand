@@ -206,7 +206,6 @@ export default function ReservationsPage() {
           {selected.paymentPolicy && <div className="grid gap-2 border-t border-line py-4 text-sm">
             <p>{tr('First-night room price', 'Giá phòng đêm đầu')}: {money(selected.paymentPolicy.firstNightAmountVnd)}</p>
             <p>{tr('Free cancellation until', 'Hạn hủy miễn phí')}: {selected.paymentPolicy.cancellationDeadlineAt ? new Date(selected.paymentPolicy.cancellationDeadlineAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : tr('Not available', 'Không áp dụng')}</p>
-            <p>{tr('Accepted policy version', 'Phiên bản chính sách đã chấp nhận')}: {selected.paymentPolicy.version}</p>
             {selected.paymentPolicy.version === '1.0' && <p>{tr('Your original arrival conditions remain applicable. Contact reception to agree arrival before the original check-out.', 'Điều kiện đến đã chấp nhận ban đầu vẫn áp dụng. Liên hệ lễ tân để thỏa thuận giờ đến trước giờ trả phòng ban đầu.')}</p>}
             {selected.arrivalContactRecorded && !selected.expectedArrivalAt && <p>{tr('Reception has recorded your contact. Please agree an arrival time.', 'Lễ tân đã ghi nhận liên hệ. Vui lòng thống nhất giờ đến.')}</p>}
             {selected.lateArrivalLimitAt && <p>{tr('Latest agreed arrival must be before', 'Giờ đến thỏa thuận phải trước')}: {new Date(selected.lateArrivalLimitAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })} (UTC+7)</p>}

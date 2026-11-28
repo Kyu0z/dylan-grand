@@ -6,7 +6,7 @@ import { SearchDatesDto, SetDailyRateDto, SetRoomTypeDto, PatchRoomTypeDto, Patc
 import { day, hotelToday, isUnique, nights, assertVnd, isSerializationFailure } from './util';
 import { CreateMaintenanceBlockDto, CreatePhysicalRoomDto, UpdateHotelDto, UpdateHousekeepingDto } from '../modules/admin/dto/admin-contract.dto';
 import { defaultPolicy, resolveNight, planAmount, type Policy, type PlanCode } from './pricing-rules';
-import { WeekendPricingDto, SpecialRateDto, RatePolicyDto } from './pricing.dto';
+import { WeekendPricingDto, SpecialRateDto } from './pricing.dto';
 type Db = Prisma.TransactionClient;
 const ACTIVE = ['CONFIRMED', 'CHECKED_IN'] as const;
 @Injectable()
@@ -153,9 +153,8 @@ export class HotelService {
     const settings = await client.hotelSettings.findUnique({ where: { id: 'dylan-grand-hotel' } });
     return { enabled: settings?.weekendEnabled ?? true, surchargeVnd: settings?.weekendSurchargeVnd ?? 1000000 };
   }
-  async ratePlans(client: Db = this.db) {
-    const plans = await client.ratePlanPolicy.findMany();
-    return (['FLEXIBLE', 'NON_REFUNDABLE'] as const).map(code => ({ ...defaultPolicy(code), active: plans.find(p => p.code === code)?.active ?? true }));
+  async ratePlans() {
+    return (['FLEXIBLE', 'NON_REFUNDABLE'] as const).map(defaultPolicy);
   }
   async setWeekend(dto: WeekendPricingDto, actorId: string) {
     return this.pricingWrite(async tx => {
@@ -165,19 +164,6 @@ export class HotelService {
       await tx.hotelSettings.upsert({ where: { id: 'dylan-grand-hotel' }, create: { id: 'dylan-grand-hotel', ...data }, update: data });
       await tx.auditLog.create({ data: { actorId, operation: 'SET_WEEKEND_RATE', entity: 'HotelSettings', entityId: 'dylan-grand-hotel', detail: { ...dto } } });
       return dto;
-    });
-  }
-  async setPolicy(code: string, dto: RatePolicyDto, actorId: string) {
-    if (code !== 'FLEXIBLE' && code !== 'NON_REFUNDABLE') throw new BadRequestException('Unknown rate plan.');
-    const fixed = defaultPolicy(code);
-    if (dto.discountPercent !== fixed.discountPercent || (dto.freeCancellationHours ?? null) !== fixed.freeCancellationHours || dto.lateFee !== fixed.lateFee || dto.noShowFee !== fixed.noShowFee) throw new BadRequestException('Rate policy is fixed for this version.');
-    if (code === 'FLEXIBLE' && !dto.active) throw new BadRequestException('Flexible must remain active.');
-    if (code === 'NON_REFUNDABLE' && (dto.freeCancellationHours != null || dto.lateFee !== 'FULL' || dto.noShowFee !== 'FULL')) throw new BadRequestException('Non-refundable requires full cancellation and no-show fees.');
-    return this.pricingWrite(async tx => {
-      const data = { ...dto, freeCancellationHours: dto.freeCancellationHours ?? null };
-      const result = await tx.ratePlanPolicy.upsert({ where: { code }, create: { code, ...data }, update: data });
-      await tx.auditLog.create({ data: { actorId, operation: 'SET_RATE_POLICY', entity: 'RatePlanPolicy', entityId: code, detail: data } });
-      return result;
     });
   }
   async specialRates() {
@@ -282,7 +268,7 @@ export class HotelService {
     const type = await client.roomType.findUnique({ where: { id: roomTypeId } });
     if (!type?.baseRateVnd || !type.isPublished)
       throw new BadRequestException('Room type not published or priced.');
-    const [daily, weekend, plans] = await Promise.all([client.dailyRate.findMany({ where: { roomTypeId, date: { in: dates } } }), this.weekend(client), this.ratePlans(client)]);
+    const [daily, weekend, plans] = await Promise.all([client.dailyRate.findMany({ where: { roomTypeId, date: { in: dates } } }), this.weekend(client), this.ratePlans()]);
     const policy = snapshot ?? plans.find(p => p.code === plan) ?? defaultPolicy(plan);
     if (!snapshot && !policy.active) throw new BadRequestException('Rate plan unavailable.');
     const overrides = new Map(daily.map((item) => [item.date.toISOString().slice(0, 10), item.amountVnd]));

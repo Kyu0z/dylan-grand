@@ -1,5 +1,5 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsInt, IsString, IsIn, IsOptional, Matches, Min, Max, MaxLength } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsBoolean, IsInt, IsString, Matches, Min, Max, MaxLength } from 'class-validator';
 export class WeekendPricingDto {
   @ApiProperty()
   @IsBoolean()
@@ -31,26 +31,4 @@ export class SpecialRateDto {
   @Min(1)
   @Max(2000000000)
   amountVnd!: number;
-}
-export class RatePolicyDto {
-  @ApiProperty()
-  @IsInt()
-  @Min(0)
-  @Max(99)
-  discountPercent!: number;
-  @ApiPropertyOptional({ nullable: true })
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  @Max(8760)
-  freeCancellationHours?: number | null;
-  @ApiProperty()
-  @IsIn(['FIRST_NIGHT', 'FULL', 'NONE'])
-  lateFee!: string;
-  @ApiProperty()
-  @IsIn(['FIRST_NIGHT', 'FULL', 'NONE'])
-  noShowFee!: string;
-  @ApiProperty()
-  @IsBoolean()
-  active!: boolean;
 }
