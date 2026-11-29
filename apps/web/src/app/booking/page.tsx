@@ -1,6 +1,8 @@
 'use client';
 import { redirectToPayment } from '@/lib/payment-return';
 import { BookingPayment } from '@/components/booking-payment';
+import { RatePolicyDetails } from '@/components/rate-policy-details';
+import { Icon } from '@/components/icons';
 import { useI18n } from '@/components/language-provider';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -34,8 +36,6 @@ export default function BookingPage() {
   const catalog = useRooms();
   const services = useLiveData<Service[]>('/services');
   const plans = useLiveData<RatePolicy[]>('/rate-plans');
-  const fee = (rule: string) => rule === 'FULL' ? tr('full room charge', 'toàn bộ tiền phòng') : rule === 'FIRST_NIGHT' ? tr('up to the first night', 'tối đa tiền đêm đầu') : tr('no fee', 'không tính phí');
-  const policyDescription = (p: RatePolicy) => `${tr('Room discount', 'Giảm giá phòng')}: ${p.discountPercent}%. ${p.freeCancellationHours == null ? tr('No free cancellation window.', 'Không có thời hạn miễn phí hủy.') : tr(`Free cancellation before ${p.freeCancellationHours} hours prior to check-in.`, `Miễn phí hủy trước mốc ${p.freeCancellationHours} giờ trước nhận phòng.`)} ${tr('Cancellation fee after cutoff', 'Phí hủy sau hạn')}: ${fee(p.lateFee)}. ${tr('No-show', 'Không đến')}: ${fee(p.noShowFee)}. ${p.code === 'FLEXIBLE' ? tr('Late arrival with notice: held for paid room nights.', 'Báo trước đến muộn: giữ phòng theo số đêm đã thanh toán.') : tr('Late arrival with notice: agree arrival before original check-out.', 'Báo trước đến muộn: thỏa thuận giờ đến trước giờ trả phòng ban đầu.')}`;
   const methods = useLiveData<{
     methods: string[]; provider?: string; environment?: string;
   }>('/payments/methods');
@@ -207,17 +207,23 @@ export default function BookingPage() {
             <div className="mt-7 grid gap-4">
               {plans.failed && <button type="button" className="btn-outline" onClick={plans.reload}>{tr('Retry loading rate plans', 'Tải lại gói giá')}</button>}
               {plans.loading && <p className="body-copy">{tr('Loading rate plans…', 'Đang tải gói giá…')}</p>}
-              {(plans.data ?? []).map(p => [p.code, p.code === 'FLEXIBLE' ? tr('Flexible', 'Linh hoạt') : tr('Non-refundable', 'Không hoàn tiền'), policyDescription(p)]).map(([id, name, desc]) => <label className={`flex gap-4 border p-6 ${rate === id ? 'border-gold bg-surface-alt' : 'border-line bg-paper'}`} key={id}>
-                <input type="radio" name="rate" value={id} checked={rate === id} onChange={() => setRate(id)} className="accent-gold" />
-                <span>
-                  <strong className="font-display text-3xl">
-                    {name}
-                  </strong>
-                  <span className="body-copy block mt-2">
-                    {desc}
-                  </span>
-                </span>
-              </label>)}
+              {(plans.data ?? []).map(p => (
+                <div key={p.code} className={`booking-rate-card ${rate === p.code ? 'is-selected' : ''}`}>
+                  <label className="booking-rate-heading">
+                    <input type="radio" name="rate" value={p.code} checked={rate === p.code} onChange={() => setRate(p.code)} className="accent-gold" />
+                    <span className="min-w-0">
+                      <strong className="font-display text-3xl">
+                        {p.code === 'FLEXIBLE' ? tr('Flexible', 'Linh hoạt') : tr('Non-refundable', 'Không hoàn tiền')}
+                      </strong>
+                      <span className="block mt-1 text-sm text-muted">
+                        {p.code === 'FLEXIBLE' ? tr('First-night deposit or full payment', 'Cọc đêm đầu hoặc thanh toán toàn bộ') : tr('Full prepayment required', 'Bắt buộc thanh toán toàn bộ')}
+                      </span>
+                    </span>
+                    {rate === p.code && <Icon name="check" size={20} className="shrink-0 text-forest" />}
+                  </label>
+                  <RatePolicyDetails policy={p} />
+                </div>
+              ))}
             </div>
           </>}
           {stage === 1 && <>
@@ -232,15 +238,35 @@ export default function BookingPage() {
             </p> : services.failed ? <button type="button" className="btn-outline" onClick={services.reload}>
               {tr('Retry loading services', 'Tải lại dịch vụ')}
             </button> : <div className="mt-6 grid gap-4">
-              {(services.data ?? []).map(s => <label key={s.code} className="flex gap-5 items-center justify-between border border-line bg-paper p-5">
-                <span>
-                  <strong className="font-display text-3xl">
-                    {(locale === 'vi' ? s.nameVi : null) || s.name}
-                  </strong>
-                  <span className="body-copy block">{money(s.priceVnd)} / {(locale === 'vi' ? s.unitVi : null) || s.unit}</span>
-                </span>
-                <input aria-label={(locale === 'vi' ? s.nameVi : null) || s.name} type="number" min={0} max={30} step={1} className="field-control max-w-24" placeholder="0" value={extras[s.code] ?? 0} onChange={e => setExtras(v => ({ ...v, [s.code]: Number(e.target.value) }))} />
-              </label>)}
+              {(services.data ?? []).map(s => {
+                const name = (locale === 'vi' ? s.nameVi : null) || s.name;
+                const description = (locale === 'vi' ? s.descriptionVi : s.descriptionEn) || s.descriptionEn || s.descriptionVi;
+                const unit = (locale === 'vi' ? s.unitVi : null) || s.unit;
+                const quantity = extras[s.code] ?? 0;
+                const setQuantity = (value: number) => setExtras(current => ({
+                  ...current,
+                  [s.code]: Number.isFinite(value) ? Math.max(0, Math.min(30, Math.trunc(value))) : 0,
+                }));
+                return (
+                  <article key={s.code} className="booking-service-card">
+                    {s.imageUrl && <Photo src={s.imageUrl} alt={name} className="booking-service-photo" />}
+                    <div className="min-w-0">
+                      <h3 className="font-display text-3xl">{name}</h3>
+                      {description && <p className="body-copy mt-2 whitespace-pre-line break-words">{description}</p>}
+                      <p className="mt-3 text-sm"><strong>{money(s.priceVnd)}</strong> <span className="text-muted">/ {unit}</span></p>
+                    </div>
+                    <div className="booking-service-quantity">
+                      <span className="field-label">{tr('QUANTITY', 'SỐ LƯỢNG')}</span>
+                      <div className="booking-quantity-stepper">
+                        <button type="button" disabled={quantity === 0} onClick={() => setQuantity(quantity - 1)} aria-label={`${tr('Decrease quantity', 'Giảm số lượng')}: ${name}`}><Icon name="minus" size={17} /></button>
+                        <input type="number" inputMode="numeric" min={0} max={30} step={1} aria-label={`${tr('Quantity', 'Số lượng')}: ${name}`} value={quantity} onChange={e => setQuantity(Number(e.target.value))} />
+                        <button type="button" disabled={quantity === 30} onClick={() => setQuantity(quantity + 1)} aria-label={`${tr('Increase quantity', 'Tăng số lượng')}: ${name}`}><Icon name="plus" size={17} /></button>
+                      </div>
+                      {quantity > 0 && <strong className="mt-2 block text-sm">{money(quantity * s.priceVnd)}</strong>}
+                    </div>
+                  </article>
+                );
+              })}
             </div>}
             <label className="block mt-7">
               <span className="field-label">
@@ -294,7 +320,13 @@ export default function BookingPage() {
               <span>
                 {rate === 'FLEXIBLE' ? tr('First-night deposit or full payment', 'Cọc đêm đầu hoặc thanh toán toàn bộ') : tr('Full prepayment required', 'Bắt buộc thanh toán toàn bộ')}
               </span>
-              <p className="body-copy">{policyDescription(quote.ratePolicy)}</p>
+              <div className="border-t border-line pt-4">
+                <h3 className="font-display text-2xl mb-3">{tr('Rate conditions', 'Điều kiện gói giá')}</h3>
+                <RatePolicyDetails policy={quote.ratePolicy} />
+                {quote.paymentPolicy.cancellationDeadlineAt && Date.parse(quote.paymentPolicy.cancellationDeadlineAt) < Date.now() && (
+                  <p className="mt-3 text-sm text-muted" role="note">{tr('The free cancellation window has already passed for your selected dates.', 'Kỳ lưu trú đã chọn đã qua thời hạn hủy miễn phí.')}</p>
+                )}
+              </div>
               {quote.rateLines.map(line => <div className="flex flex-wrap justify-between gap-2" key={line.date}><span>{prettyDate(line.date, locale)}</span><span>{money(line.amountVnd)}</span></div>)}
               <strong>{tr('Total', 'Tổng tiền')}: {money(quote.totalVnd)}</strong>
             </div>
@@ -325,7 +357,7 @@ export default function BookingPage() {
               setAccepted(false);
             }}>
               {tr('PREVIOUS', 'QUAY LẠI')}
-            </button> : <Link className="btn-outline" href="/availability">
+            </button> : <Link className="btn-outline" href="/availability?stay=1">
               {tr('BACK TO ROOMS', 'QUAY LẠI PHÒNG')}
             </Link>}
             <button className="btn-primary" type="submit" disabled={busy || (stage === 0 && !plans.data?.some(p => p.code === rate)) || (stage === 3 && (!accepted || !methods.data?.methods.includes(paymentChannel)))}>

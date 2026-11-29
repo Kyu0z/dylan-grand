@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { money, nights, dayISO, addDays, type RoomId } from '@/lib/data';
 import { useRooms, useLiveData, type Availability } from '@/lib/live-data';
-import { getStay, saveStay } from '@/lib/storage';
+import { defaultStay, getStay, saveStay } from '@/lib/storage';
 import { PageIntro, Photo, Eyebrow, Arrow } from '@/components/ui';
 function AvailabilityContent() {
   const { t } = useI18n();
@@ -14,8 +14,8 @@ function AvailabilityContent() {
   const rooms = catalog.rooms;
   const router = useRouter(), params = useSearchParams();
   const [ready, setReady] = useState(false),
-    [checkin, setCheckin] = useState(addDays(dayISO(), 14)),
-    [checkout, setCheckout] = useState(addDays(dayISO(), 17)),
+    [checkin, setCheckin] = useState(dayISO),
+    [checkout, setCheckout] = useState(() => addDays(dayISO(), 1)),
     [adults, setAdults] = useState(2),
     [children, setChildren] = useState(0),
     [maxPrice, setMaxPrice] = useState(2000000000),
@@ -24,7 +24,7 @@ function AvailabilityContent() {
     [selected, setSelected] = useState<RoomId | ''>(''),
     [error, setError] = useState('');
   useEffect(() => {
-    const s = getStay();
+    const s = params.get('stay') === '1' ? getStay() : defaultStay();
     setCheckin(s.checkin);
     setCheckout(s.checkout);
     setAdults(s.adults);
@@ -60,7 +60,10 @@ function AvailabilityContent() {
           <div className="mt-7 grid gap-5">
             <DateField label={t("CHECK-IN")}
               value={checkin}
-              onValueChange={(date) => setCheckin(date)}
+              onValueChange={(date) => {
+                setCheckin(date);
+                setCheckout(current => current <= date ? addDays(date, 1) : current);
+              }}
               minDate={dayISO()}
             />
             <DateField label={t("CHECK-OUT")}
@@ -111,6 +114,9 @@ function AvailabilityContent() {
             </fieldset>
             <button className="btn-outline"
               onClick={() => {
+                const today = dayISO();
+                setCheckin(today);
+                setCheckout(addDays(today, 1));
                 setMaxPrice(2000000000);
                 setSelected('');
                 setAmenities([]);

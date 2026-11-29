@@ -3,7 +3,7 @@
 import { T, useI18n } from '@/components/language-provider';
 import { DateField, SelectField } from '@/components/form-controls';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { photos, addDays, dayISO } from '@/lib/data';
 import { useRooms } from '@/lib/live-data';
@@ -74,11 +74,17 @@ export default function HomePage() {
   const { t, locale } = useI18n();
   const { rooms, loading, failed, reload } = useRooms();
   const router = useRouter();
-  const [checkin, setCheckin] = useState(addDays(dayISO(), 14));
-  const [checkout, setCheckout] = useState(addDays(dayISO(), 17));
+  const [checkin, setCheckin] = useState(dayISO);
+  const [checkout, setCheckout] = useState(() => addDays(dayISO(), 1));
   const [adults, setAdults] = useState(2);
   const [faq, setFaq] = useState<number | null>(null);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const today = dayISO();
+    setCheckin(today);
+    setCheckout(addDays(today, 1));
+  }, []);
 
   const search = (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,7 +93,7 @@ export default function HomePage() {
       return;
     }
     saveStay({ checkin, checkout, adults, count: 1, children: 0 });
-    router.push('/availability');
+    router.push('/availability?stay=1');
   };
 
   return (
@@ -125,7 +131,10 @@ export default function HomePage() {
             onSubmit={search}
             className="grid gap-3 border border-line bg-paper p-5 shadow-[var(--shadow)] md:grid-cols-[1fr_1fr_1fr_auto] md:items-end md:p-7"
           >
-            <DateField label={t('CHECK-IN')} value={checkin} onValueChange={(date) => setCheckin(date)} minDate={dayISO()} />
+            <DateField label={t('CHECK-IN')} value={checkin} onValueChange={(date) => {
+              setCheckin(date);
+              setCheckout(current => current <= date ? addDays(date, 1) : current);
+            }} minDate={dayISO()} />
             <DateField label={t('CHECK-OUT')} value={checkout} onValueChange={(date) => setCheckout(date)} minDate={addDays(checkin, 1)} />
             <SelectField
               label={t('GUESTS')}

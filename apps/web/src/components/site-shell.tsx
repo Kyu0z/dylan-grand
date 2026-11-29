@@ -18,6 +18,9 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
   const hotel = useLiveData<Hotel>('/hotel');
   const path = usePathname();
   const [menu, setMenu] = useState(false);
+  const [utilityOpen, setUtilityOpen] = useState(false);
+  const utilityRef = useRef<HTMLDivElement>(null);
+  const utilityButtonRef = useRef<HTMLButtonElement>(null);
   const [account, setAccount] = useState<Account | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -51,21 +54,26 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
   useEffect(() => {
     setMenu(false);
     setProfileOpen(false);
+    setUtilityOpen(false);
   }, [path]);
 
   useEffect(() => {
-    if (!profileOpen && !menu) return;
+    if (!profileOpen && !menu && !utilityOpen) return;
     const dismiss = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (!profileRef.current?.contains(target)) setProfileOpen(false);
-      if (!mobileNavRef.current?.contains(target) && !mobileButtonRef.current?.contains(target)) {
+      if (!utilityRef.current?.contains(target)) setUtilityOpen(false);
+      if (!mobileNavRef.current?.contains(target) && !mobileButtonRef.current?.contains(target) && !utilityRef.current?.contains(target)) {
         setMenu(false);
       }
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (profileOpen) {
+      if (utilityOpen) {
+        setUtilityOpen(false);
+        utilityButtonRef.current?.focus();
+      } else if (profileOpen) {
         setProfileOpen(false);
         profileButtonRef.current?.focus();
       } else if (menu) {
@@ -79,13 +87,28 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
       document.removeEventListener('pointerdown', dismiss);
       document.removeEventListener('keydown', escape);
     };
-  }, [profileOpen, menu]);
+  }, [profileOpen, menu, utilityOpen]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1280px)');
+    const reset = () => {
+      if (desktop.matches) {
+        setMenu(false);
+        setUtilityOpen(false);
+      } else {
+        setProfileOpen(false);
+      }
+    };
+    desktop.addEventListener('change', reset);
+    return () => desktop.removeEventListener('change', reset);
+  }, []);
 
   const signOut = () => {
     signOutCustomer();
     notify('success', 'Signed out.');
     setProfileOpen(false);
     setMenu(false);
+    setUtilityOpen(false);
   };
   const profileName = account?.name.trim() || account?.email || '';
   const initials = profileName.split(/\s+/).filter(Boolean).slice(0, 2)
@@ -146,27 +169,31 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
         </nav>
         <div className="site-header-utilities flex shrink-0 items-center gap-1.5 sm:gap-2">
           <div
-            className="flex items-center border border-line bg-paper/60 p-0.5"
+            className="language-switch"
             role="group"
             aria-label={locale === 'vi' ? 'Chọn ngôn ngữ' : 'Select language'}
           >
-            {(['en', 'vi'] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => setLocale(option)}
-                aria-pressed={locale === option}
-                lang={option}
-                className={`language-option ${locale === option ? 'language-option-active' : ''}`}
-              >
-                {option.toUpperCase()}
-              </button>
-            ))}
+            <Icon name="globe" size={16} className="language-globe" />
+            <div className="language-track" data-locale={locale}>
+              <span className="language-slider" aria-hidden="true" />
+              {(['en', 'vi'] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setLocale(option)}
+                  aria-pressed={locale === option}
+                  lang={option}
+                  className={`language-option ${locale === option ? 'language-option-active' : ''}`}
+                >
+                  {option.toUpperCase()}
+                </button>
+              ))}
+            </div>
           </div>
           <button type="button" onClick={() => setTheme(v => v === 'light' ? 'night' : 'light')}
             aria-label={t("Toggle color theme")}
             title={t("Toggle theme")}
-            className="hidden h-10 w-10 place-items-center border border-line text-lg sm:grid"
+            className="hidden h-10 w-10 place-items-center border border-line text-lg xl:grid"
           >
             <Icon name={theme === 'light' ? 'moon' : 'sun'} size={19} />
           </button>
@@ -235,40 +262,6 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
         >
           {t(label)}
         </Link>)}
-        <div className="site-mobile-account">
-          {account ? (
-            <>
-              <div className="site-mobile-profile">
-                <span className="site-profile-avatar" aria-hidden="true">{initials}</span>
-                <span className="truncate">{profileName}</span>
-              </div>
-              <Link href="/reservations" onClick={() => setMenu(false)} aria-current={path === '/reservations' ? 'page' : undefined}>
-                <Icon name="bed" size={19} />{t('My stays')}
-              </Link>
-              <Link href="/account" onClick={() => setMenu(false)} aria-current={path === '/account' ? 'page' : undefined}>
-                <Icon name="user" size={19} />{t('Account')}
-              </Link>
-              <button type="button" onClick={signOut}>
-                <Icon name="log-out" size={19} />{t('Sign out')}
-              </button>
-            </>
-          ) : (
-            <Link href="/account" onClick={() => setMenu(false)}>
-              <Icon name="user" size={19} />{t('SIGN IN')}
-            </Link>
-          )}
-        </div>
-        <div className="flex items-center justify-between gap-3 pt-4 sm:hidden">
-          <span className="text-xs tracking-wider text-muted">{t('Toggle color theme')}</span>
-          <button
-            type="button"
-            onClick={() => setTheme((value) => (value === 'light' ? 'night' : 'light'))}
-            className="grid h-10 w-10 place-items-center border border-line"
-            aria-label={t('Toggle color theme')}
-          >
-            <Icon name={theme === 'light' ? 'moon' : 'sun'} size={19} />
-          </button>
-        </div>
       </nav>}
     </header>
     <main id="main-content">
@@ -311,9 +304,53 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
         </div>
       </div>
     </footer>
-    <button className="fixed bottom-4 right-4 z-40 grid h-10 w-10 sm:bottom-6 sm:right-6 sm:h-12 sm:w-12 place-items-center border border-line bg-paper text-ink shadow-lg"
-      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-      aria-label={t("Back to top")}
-    ><Icon name="arrow-up" size={19} /></button>
+    <div className="site-floating-actions">
+      <div ref={utilityRef} className="site-utility-dock xl:hidden">
+        {utilityOpen && (
+          <div className="site-utility-panel" id="site-utility-panel">
+            {account ? (
+              <>
+                <div className="site-mobile-profile">
+                  <span className="site-profile-avatar" aria-hidden="true">{initials}</span>
+                  <span className="truncate">{profileName}</span>
+                </div>
+                <Link href="/reservations" onClick={() => setUtilityOpen(false)}>
+                  <Icon name="bed" size={19} />{t('My stays')}
+                </Link>
+                <Link href="/account" onClick={() => setUtilityOpen(false)}>
+                  <Icon name="user" size={19} />{t('Account')}
+                </Link>
+                <button type="button" onClick={signOut}>
+                  <Icon name="log-out" size={19} />{t('Sign out')}
+                </button>
+              </>
+            ) : (
+              <Link href="/account" onClick={() => setUtilityOpen(false)}>
+                <Icon name="user" size={19} />{t('SIGN IN')}
+              </Link>
+            )}
+            <button type="button" onClick={() => setTheme(value => value === 'light' ? 'night' : 'light')}>
+              <Icon name={theme === 'light' ? 'moon' : 'sun'} size={19} />
+              {theme === 'light' ? (locale === 'vi' ? 'Giao diện tối' : 'Dark mode') : (locale === 'vi' ? 'Giao diện sáng' : 'Light mode')}
+            </button>
+          </div>
+        )}
+        <button
+          ref={utilityButtonRef}
+          type="button"
+          className="site-floating-button site-utility-trigger"
+          aria-label={locale === 'vi' ? 'Tiện ích nhanh' : 'Quick actions'}
+          aria-expanded={utilityOpen}
+          aria-controls={utilityOpen ? 'site-utility-panel' : undefined}
+          onClick={() => setUtilityOpen(open => !open)}
+        >
+          <Icon name={utilityOpen ? 'close' : 'more'} size={20} />
+        </button>
+      </div>
+      <button type="button" className="site-floating-button"
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        aria-label={t('Back to top')}
+      ><Icon name="arrow-up" size={19} /></button>
+    </div>
   </>;
 }

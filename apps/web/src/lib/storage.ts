@@ -14,19 +14,22 @@ export type Stay = {
 };
 export type Guest = { firstName: string; lastName: string; email: string; phone: string; notes: string; };
 const prefix = 'dylan-grand-v3-';
-export const defaultStay = (): Stay => ({
-  checkin: addDays(dayISO(), 14),
-  checkout: addDays(dayISO(), 17),
-  adults: 2,
-  children: 0,
-  count: 1,
-  room: 'deluxe',
-  rate: 'flexible',
-  breakfast: false,
-  transfer: false,
-  lateCheckout: false,
-  promo: ''
-});
+export const defaultStay = (): Stay => {
+  const today = dayISO();
+  return {
+    checkin: today,
+    checkout: addDays(today, 1),
+    adults: 2,
+    children: 0,
+    count: 1,
+    room: 'deluxe',
+    rate: 'flexible',
+    breakfast: false,
+    transfer: false,
+    lateCheckout: false,
+    promo: ''
+  };
+};
 export const read = <T,>(key: string, fallback: T): T => {
   if (typeof window === 'undefined') return fallback;
   try {
@@ -42,7 +45,15 @@ export const write = <T,>(key: string, value: T) => {
     window.dispatchEvent(new Event('dylan-storage'));
   }
 };
-export const getStay = () => ({ ...defaultStay(), ...read<Partial<Stay>>('stay', {}) });
+export const getStay = (): Stay => {
+  const defaults = defaultStay();
+  const stay = { ...defaults, ...read<Partial<Stay>>('stay', {}) };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(stay.checkin) || stay.checkin < defaults.checkin ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(stay.checkout) || stay.checkout <= stay.checkin) {
+    return { ...stay, checkin: defaults.checkin, checkout: defaults.checkout };
+  }
+  return stay;
+};
 export const saveStay = (patch: Partial<Stay>) => {
   const next = { ...getStay(), ...patch };
   write('stay', next);

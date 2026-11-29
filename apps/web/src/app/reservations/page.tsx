@@ -2,6 +2,8 @@
 import { BookingPayment } from '@/components/booking-payment';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { createPortal } from 'react-dom';
+import { Icon } from '@/components/icons';
 import { useI18n } from '@/components/language-provider';
 import { PageIntro, Eyebrow } from '@/components/ui';
 import { apiRequest } from '@/lib/api-client';
@@ -22,9 +24,56 @@ export default function ReservationsPage() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const modalRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const lock = useRef(false);
   const generation = useRef(0);
   const lastToken = useRef<string | null | undefined>(null);
+  const selectedCode = selected?.code;
+  const closeDetails = () => {
+    if (lock.current) return;
+    setSelected(null);
+    setDialog(null);
+    setReason('');
+  };
+  useEffect(() => {
+    if (!selectedCode) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const oldOverflow = document.body.style.overflow;
+    const background = Array.from(document.querySelectorAll<HTMLElement>('header, #main-content, footer, .site-floating-actions'));
+    const previousInert = background.map(element => element.inert);
+    background.forEach(element => { element.inert = true; });
+    document.body.style.overflow = 'hidden';
+    closeRef.current?.focus({ preventScroll: true });
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!lock.current) {
+          setSelected(null);
+          setDialog(null);
+          setReason('');
+        }
+      }
+      if (event.key !== 'Tab') return;
+      const items = Array.from(modalRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex="0"]') ?? []).filter(element => element.getClientRects().length > 0);
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+        modalRef.current?.focus();
+      } else if (!modalRef.current?.contains(document.activeElement) || (event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = oldOverflow;
+      background.forEach((element, index) => { element.inert = previousInert[index]!; });
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [selectedCode]);
   const reload = async (currentToken = getCustomerToken(), keys = getGuestAccess()) => {
     const run = ++generation.current;
     setLoading(true);
@@ -93,6 +142,7 @@ export default function ReservationsPage() {
       saveGuestAccess(key);
       setAccess(getGuestAccess());
       setBookings(old => [data, ...old.filter(b => b.code !== data.code)]);
+      setDialog(null);
       setSelected(data);
       setLookup({ code: '', lookupToken: '' });
     });
@@ -163,7 +213,7 @@ export default function ReservationsPage() {
             <strong>
               {money(b.dueVnd)}
             </strong>
-            <button className="btn-outline" onClick={() => {
+            <button className="btn-outline" aria-haspopup="dialog" onClick={() => {
               setSelected(b);
               setDialog(null);
             }}>
@@ -171,111 +221,114 @@ export default function ReservationsPage() {
             </button>
           </div>
         </article>)}
-        {selected && <section className="border border-line bg-paper p-6">
-          <div className="flex justify-between items-center">
-            <h3 className="font-display text-3xl">
-              {selected.code}
-            </h3>
-            <button
-              className="btn-outline"
-              disabled={busy}
-              onClick={() => {
-                setSelected(null);
-                setDialog(null);
-              }}
-            >
-              {tr('Close', 'Đóng')}
-            </button>
-          </div>
-          <div className="grid gap-3 my-6 text-sm">
-            {[
-              [tr('Booking status', 'Trạng thái'), bookingStatus(selected.status, locale)],
-              [tr('Amount due', 'Phải trả'), money(selected.dueVnd)],
-              [tr('Net paid', 'Đã thanh toán ròng'), money(selected.paidVnd)],
-              [tr('Balance', 'Còn phải trả'), money(selected.balanceVnd)],
-              [tr('Cancellation fee', 'Phí hủy'), money(selected.cancelFeeVnd)]
-            ].map(([k, v]) => <div className="flex justify-between" key={k}>
-              <span>
-                {k}
-              </span>
-              <strong>
-                {v}
-              </strong>
-            </div>)}
-          </div>
-          {selected.paymentPolicy && <div className="grid gap-2 border-t border-line py-4 text-sm">
-            <p>{tr('First-night room price', 'Giá phòng đêm đầu')}: {money(selected.paymentPolicy.firstNightAmountVnd)}</p>
-            <p>{tr('Free cancellation until', 'Hạn hủy miễn phí')}: {selected.paymentPolicy.cancellationDeadlineAt ? new Date(selected.paymentPolicy.cancellationDeadlineAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : tr('Not available', 'Không áp dụng')}</p>
-            {selected.paymentPolicy.version === '1.0' && <p>{tr('Your original arrival conditions remain applicable. Contact reception to agree arrival before the original check-out.', 'Điều kiện đến đã chấp nhận ban đầu vẫn áp dụng. Liên hệ lễ tân để thỏa thuận giờ đến trước giờ trả phòng ban đầu.')}</p>}
-            {selected.arrivalContactRecorded && !selected.expectedArrivalAt && <p>{tr('Reception has recorded your contact. Please agree an arrival time.', 'Lễ tân đã ghi nhận liên hệ. Vui lòng thống nhất giờ đến.')}</p>}
-            {selected.lateArrivalLimitAt && <p>{tr('Latest agreed arrival must be before', 'Giờ đến thỏa thuận phải trước')}: {new Date(selected.lateArrivalLimitAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })} (UTC+7)</p>}
-            <p>{tr('Arrival deadline', 'Hạn nhận phòng')}: {selected.expectedArrivalAt || selected.noShowDeadlineAt ? new Date(Math.max(Date.parse(selected.expectedArrivalAt ?? '') || 0, Date.parse(selected.noShowDeadlineAt ?? '') || 0)).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : '—'}</p>
-            <Link className="underline" href="/booking-policy">{tr('Booking policy', 'Chính sách đặt phòng')}</Link>
-          </div>}
-          <BookingPayment booking={selected} lookupToken={access.find(x => x.code === selected.code)?.lookupToken} onRefresh={async () => {
-            try {
-              const key = access.find(x => x.code === selected.code);
-              const refreshed = key ? (await apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: key, notifications: 'errors' })).data : (await apiRequest<BookingRecord[]>('/me/bookings', { token: getCustomerToken() })).data.find(x => x.code === selected.code);
-              if (refreshed) setSelected(refreshed); await reload();
-            } catch { /* shared client reports error */ }
-          }} />
-          <div className="flex gap-3 flex-wrap">
-            {['PENDING', 'CONFIRMED'].includes(selected.status) && <button className="btn-outline" onClick={() => {
-              setReason('');
-              setDialog('cancel');
-            }}>
-              {tr('Cancel reservation', 'Hủy đặt phòng')}
-            </button>}
-            {selected.status === 'CHECKED_OUT' && !selected.hasReview && <button className="btn-primary" onClick={() => {
-              setReason('');
-              setDialog('review');
-            }}>
-              {tr('Write a review', 'Viết đánh giá')}
-            </button>}
-          </div>
-          {dialog && <form className="mt-6 grid gap-4" onSubmit={mutate}>
-            {dialog === 'cancel' ? <p className="body-copy">
-              {tr('The server confirms the final cancellation charge. Refunds require staff approval.', 'Máy chủ xác nhận phí hủy cuối cùng. Hoàn tiền cần nhân viên có thẩm quyền duyệt.')}
-              {selected.paymentPolicy && <span className="block mt-2">{tr('Estimated refund', 'Hoàn tiền dự kiến')}: {money(Math.max(0, selected.paidVnd - (selected.status === 'PENDING' ? 0 : selected.ratePlan === 'NON_REFUNDABLE' ? selected.totalVnd : selected.paymentPolicy.cancellationDeadlineAt && Date.now() <= Date.parse(selected.paymentPolicy.cancellationDeadlineAt) ? 0 : selected.paymentPolicy.firstNightAmountVnd)))} · {tr('Excludes fulfilled services.', 'Chưa tính dịch vụ đã cung cấp.')}</span>}
-            </p> : <label>
-              <span className="field-label">
-                {tr('Rating (1–5)', 'Đánh giá (1–5)')}
-              </span>
-              <input
-                className="field-control"
-                type="number"
-                min={1}
-                max={5}
-                step={1}
-                placeholder="1–5"
-                required
-                value={stars}
-                onChange={e => setStars(Number(e.target.value))}
-              />
-            </label>}
-            <label>
-              <span className="field-label">
-                {dialog === 'cancel' ? tr('Reason', 'Lý do') : tr('Review', 'Đánh giá')}
-              </span>
-              <textarea
-                className="field-control min-h-24"
-                placeholder={dialog === 'cancel' ? tr('Enter your reason for cancellation', 'Nhập lý do hủy đặt phòng') : tr('Share your experience at the hotel', 'Chia sẻ trải nghiệm lưu trú của bạn')}
-                required
-                minLength={dialog === 'cancel' ? 3 : 10}
-                maxLength={dialog === 'cancel' ? 300 : 2000}
-                value={reason}
-                onChange={e => setReason(e.target.value)}
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={busy}
-              className="btn-primary"
-            >
-              {busy ? tr('Processing…', 'Đang xử lý…') : tr('Confirm', 'Xác nhận')}
-            </button>
-          </form>}
-        </section>}
+        {selected && createPortal(
+          <div className="reservation-modal-overlay" onClick={event => { if (event.target === event.currentTarget) closeDetails(); }}>
+            <section ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="reservation-modal-title" tabIndex={-1} className="reservation-modal">
+              <div className="reservation-modal-header">
+                <div className="min-w-0">
+                  <Eyebrow>{selected.code}</Eyebrow>
+                  <h2 id="reservation-modal-title" className="font-display text-3xl mt-2">{roomName(selected)}</h2>
+                  <p className="text-sm text-muted mt-2">{prettyDate(selected.checkIn, locale)} – {prettyDate(selected.checkOut, locale)}</p>
+                </div>
+                <button ref={closeRef} type="button" className="reservation-modal-close" disabled={busy} onClick={closeDetails} aria-label={tr('Close', 'Đóng')}>
+                  <Icon name="close" size={21} />
+                </button>
+              </div>
+              <div className="reservation-modal-body">
+                <div className="grid gap-3 my-6 text-sm">
+                  {[
+                    [tr('Booking status', 'Trạng thái'), bookingStatus(selected.status, locale)],
+                    [tr('Amount due', 'Phải trả'), money(selected.dueVnd)],
+                    [tr('Net paid', 'Đã thanh toán ròng'), money(selected.paidVnd)],
+                    [tr('Balance', 'Còn phải trả'), money(selected.balanceVnd)],
+                    [tr('Cancellation fee', 'Phí hủy'), money(selected.cancelFeeVnd)]
+                  ].map(([k, v]) => <div className="flex justify-between" key={k}>
+                    <span>
+                      {k}
+                    </span>
+                    <strong>
+                      {v}
+                    </strong>
+                  </div>)}
+                </div>
+                {selected.paymentPolicy && <div className="grid gap-2 border-t border-line py-4 text-sm">
+                  <p>{tr('First-night room price', 'Giá phòng đêm đầu')}: {money(selected.paymentPolicy.firstNightAmountVnd)}</p>
+                  <p>{tr('Free cancellation until', 'Hạn hủy miễn phí')}: {selected.paymentPolicy.cancellationDeadlineAt ? new Date(selected.paymentPolicy.cancellationDeadlineAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : tr('Not available', 'Không áp dụng')}</p>
+                  {selected.paymentPolicy.version === '1.0' && <p>{tr('Your original arrival conditions remain applicable. Contact reception to agree arrival before the original check-out.', 'Điều kiện đến đã chấp nhận ban đầu vẫn áp dụng. Liên hệ lễ tân để thỏa thuận giờ đến trước giờ trả phòng ban đầu.')}</p>}
+                  {selected.arrivalContactRecorded && !selected.expectedArrivalAt && <p>{tr('Reception has recorded your contact. Please agree an arrival time.', 'Lễ tân đã ghi nhận liên hệ. Vui lòng thống nhất giờ đến.')}</p>}
+                  {selected.lateArrivalLimitAt && <p>{tr('Latest agreed arrival must be before', 'Giờ đến thỏa thuận phải trước')}: {new Date(selected.lateArrivalLimitAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })} (UTC+7)</p>}
+                  <p>{tr('Arrival deadline', 'Hạn nhận phòng')}: {selected.expectedArrivalAt || selected.noShowDeadlineAt ? new Date(Math.max(Date.parse(selected.expectedArrivalAt ?? '') || 0, Date.parse(selected.noShowDeadlineAt ?? '') || 0)).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : '—'}</p>
+                  <Link className="underline" href="/booking-policy">{tr('Booking policy', 'Chính sách đặt phòng')}</Link>
+                </div>}
+                <BookingPayment booking={selected} lookupToken={access.find(x => x.code === selected.code)?.lookupToken} onRefresh={async () => {
+                  try {
+                    const key = access.find(x => x.code === selected.code);
+                    const refreshed = key ? (await apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: key, notifications: 'errors' })).data : (await apiRequest<BookingRecord[]>('/me/bookings', { token: getCustomerToken() })).data.find(x => x.code === selected.code);
+                    if (refreshed) setSelected(current => current?.code === refreshed.code ? refreshed : current);
+                    await reload();
+                  } catch { /* shared client reports error */ }
+                }} />
+                <div className="flex gap-3 flex-wrap">
+                  {['PENDING', 'CONFIRMED'].includes(selected.status) && <button className="btn-outline" onClick={() => {
+                    setReason('');
+                    setDialog('cancel');
+                  }}>
+                    {tr('Cancel reservation', 'Hủy đặt phòng')}
+                  </button>}
+                  {selected.status === 'CHECKED_OUT' && !selected.hasReview && <button className="btn-primary" onClick={() => {
+                    setReason('');
+                    setDialog('review');
+                  }}>
+                    {tr('Write a review', 'Viết đánh giá')}
+                  </button>}
+                </div>
+                {dialog && <form className="mt-6 grid gap-4" onSubmit={mutate}>
+                  {dialog === 'cancel' ? <p className="body-copy">
+                    {tr('The server confirms the final cancellation charge. Refunds require staff approval.', 'Máy chủ xác nhận phí hủy cuối cùng. Hoàn tiền cần nhân viên có thẩm quyền duyệt.')}
+                    {selected.paymentPolicy && <span className="block mt-2">{tr('Estimated refund', 'Hoàn tiền dự kiến')}: {money(Math.max(0, selected.paidVnd - (selected.status === 'PENDING' ? 0 : selected.ratePlan === 'NON_REFUNDABLE' ? selected.totalVnd : selected.paymentPolicy.cancellationDeadlineAt && Date.now() <= Date.parse(selected.paymentPolicy.cancellationDeadlineAt) ? 0 : selected.paymentPolicy.firstNightAmountVnd)))} · {tr('Excludes fulfilled services.', 'Chưa tính dịch vụ đã cung cấp.')}</span>}
+                  </p> : <label>
+                    <span className="field-label">
+                      {tr('Rating (1–5)', 'Đánh giá (1–5)')}
+                    </span>
+                    <input
+                      className="field-control"
+                      type="number"
+                      min={1}
+                      max={5}
+                      step={1}
+                      placeholder="1–5"
+                      required
+                      value={stars}
+                      onChange={e => setStars(Number(e.target.value))}
+                    />
+                  </label>}
+                  <label>
+                    <span className="field-label">
+                      {dialog === 'cancel' ? tr('Reason', 'Lý do') : tr('Review', 'Đánh giá')}
+                    </span>
+                    <textarea
+                      className="field-control min-h-24"
+                      placeholder={dialog === 'cancel' ? tr('Enter your reason for cancellation', 'Nhập lý do hủy đặt phòng') : tr('Share your experience at the hotel', 'Chia sẻ trải nghiệm lưu trú của bạn')}
+                      required
+                      minLength={dialog === 'cancel' ? 3 : 10}
+                      maxLength={dialog === 'cancel' ? 300 : 2000}
+                      value={reason}
+                      onChange={e => setReason(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="btn-primary"
+                  >
+                    {busy ? tr('Processing…', 'Đang xử lý…') : tr('Confirm', 'Xác nhận')}
+                  </button>
+                </form>}
+              </div>
+            </section>
+          </div>,
+          document.body,
+        )}
       </div>
       <aside className="self-start border border-line bg-paper p-6">
         <Eyebrow>
