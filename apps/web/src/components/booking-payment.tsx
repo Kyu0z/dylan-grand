@@ -1,4 +1,5 @@
 'use client';
+import { redirectToPayment } from '@/lib/payment-return';
 import { useState } from 'react';
 import { useI18n } from '@/components/language-provider';
 import { apiRequest } from '@/lib/api-client';
@@ -25,7 +26,7 @@ export function BookingPayment({ booking, lookupToken, onRefresh }: { booking: B
         await onRefresh();
       } else {
         const { data } = await apiRequest<{ paymentUrl: string | null }>(`/payments/${encodeURIComponent(booking.code)}/start`, { method: 'POST', body, token, notifications: 'errors' });
-        if (data.paymentUrl) window.location.assign(data.paymentUrl);
+        if (data.paymentUrl) redirectToPayment(data.paymentUrl, booking.code, order.id);
       }
     } catch { setFailed(true); } finally { setBusy(false); }
   };

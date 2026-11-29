@@ -1,4 +1,5 @@
 'use client';
+import { redirectToPayment } from '@/lib/payment-return';
 import { BookingPayment } from '@/components/booking-payment';
 import { useI18n } from '@/components/language-provider';
 import Link from 'next/link';
@@ -115,7 +116,7 @@ export default function BookingPage() {
       if (data.paymentOrder?.provider === 'VNPAY' && data.status === 'PENDING') {
         try {
           const started = await apiRequest<{ paymentUrl: string | null }>(`/payments/${encodeURIComponent(data.code)}/start`, { method: 'POST', body: { lookupToken: data.lookupToken }, token, notifications: 'errors' });
-          if (started.data.paymentUrl) window.location.assign(started.data.paymentUrl);
+          if (started.data.paymentUrl) redirectToPayment(started.data.paymentUrl, data.code, data.paymentOrder.id);
         } catch { /* existing hold is recoverable from My Reservations */ }
       }
     }

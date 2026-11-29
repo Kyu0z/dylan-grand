@@ -19,6 +19,11 @@ export class OnlinePaymentService {
     if (!b.paymentOrder) throw new NotFoundException('Payment order not found.');
     return b;
   }
+  async status(code: string, lookupToken?: string, customerId?: string) {
+    const b = await this.authorized(code, lookupToken, customerId);
+    const order = b.paymentOrder!;
+    return { code: b.code, bookingStatus: b.status, orderId: order.id, paymentStatus: order.status, amountVnd: order.amountVnd, expiresAt: order.expiresAt };
+  }
   async start(code: string, lookupToken: string | undefined, customerId: string | undefined, ip: string) {
     const b = await this.authorized(code, lookupToken, customerId);
     const order = b.paymentOrder!;
@@ -49,16 +54,16 @@ export class OnlinePaymentService {
       params[k] = v;
     }
     if (config?.provider !== 'VNPAY' || !verifySignature(params, config.secret) || params.vnp_TmnCode !== config.merchant) return { RspCode: '97', Message: 'Invalid signature' };
-    const order = await this.db.paymentOrder.findUnique({ where: { id: params.vnp_TxnRef ?? '' } });
-    if (!order || order.provider !== 'VNPAY' || order.environment !== config.environment || order.merchant !== config.merchant) return { RspCode: '01', Message: 'Order not found' };
-    if (!/^\d+$/.test(params.vnp_Amount ?? '') || Number(params.vnp_Amount) !== order.amountVnd * 100) return { RspCode: '04', Message: 'Invalid amount' };
-    if (params.vnp_ResponseCode !== '00' || params.vnp_TransactionStatus !== '00') {
-      // Preserve hold for a retry; never downgrade a verified successful payment.
-      await this.db.auditLog.create({ data: { operation: 'ONLINE_PAYMENT_UNSUCCESSFUL', entity: 'Booking', entityId: order.bookingId, detail: { responseCode: params.vnp_ResponseCode ?? '', transactionStatus: params.vnp_TransactionStatus ?? '' } } });
-      return { RspCode: '00', Message: 'Confirm Success' };
-    }
-    if (!/^\d{1,15}$/.test(params.vnp_TransactionNo ?? '')) return { RspCode: '99', Message: 'Invalid transaction' };
     try {
+      const order = await this.db.paymentOrder.findUnique({ where: { id: params.vnp_TxnRef ?? '' } });
+      if (!order || order.provider !== 'VNPAY' || order.environment !== config.environment || order.merchant !== config.merchant) return { RspCode: '01', Message: 'Order not found' };
+      if (!/^\d+$/.test(params.vnp_Amount ?? '') || Number(params.vnp_Amount) !== order.amountVnd * 100) return { RspCode: '04', Message: 'Invalid amount' };
+      if (params.vnp_ResponseCode !== '00' || params.vnp_TransactionStatus !== '00') {
+        // Preserve hold for a retry; never downgrade a verified successful payment.
+        await this.db.auditLog.create({ data: { operation: 'ONLINE_PAYMENT_UNSUCCESSFUL', entity: 'Booking', entityId: order.bookingId, detail: { responseCode: params.vnp_ResponseCode ?? '', transactionStatus: params.vnp_TransactionStatus ?? '' } } });
+        return { RspCode: '00', Message: 'Confirm Success' };
+      }
+      if (!/^\d{1,15}$/.test(params.vnp_TransactionNo ?? '')) return { RspCode: '99', Message: 'Invalid transaction' };
       const duplicate = await this.settle(order.id, 'VNPAY', config.merchant, order.amountVnd, params.vnp_TransactionNo);
       return { RspCode: duplicate ? '02' : '00', Message: duplicate ? 'Order already confirmed' : 'Confirm Success' };
     } catch { return { RspCode: '99', Message: 'Retry processing' }; }
