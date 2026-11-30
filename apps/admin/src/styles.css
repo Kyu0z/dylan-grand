@@ -2285,10 +2285,10 @@ button.mono-link:hover {
   color: var(--danger);
 }
 
-/* Tablet and smaller desktop: 768px minimum as requested. */
+/* Existing fallback for narrow windows; supported desktop layout starts at 1024px. */
 
 @media (max-width: 1270px) {
-  .admin-layout {
+  .admin-layout:not(.sidebar-collapsed) {
     grid-template-columns: 220px minmax(0, 1fr);
   }
   .sidebar-brand {
@@ -2316,7 +2316,7 @@ button.mono-link:hover {
 }
 
 @media (max-width: 980px) {
-  .admin-layout {
+  .admin-layout:not(.sidebar-collapsed) {
     grid-template-columns: 73px minmax(0, 1fr);
   }
   .sidebar-brand {
@@ -4050,3 +4050,277 @@ body,
 .admin-skeleton.skeleton-title { height: 22px; }
 .admin-skeleton.skeleton-field { height: 42px; }
 .skeleton-day { min-height: 72px; display: grid; align-content: space-between; gap: 10px; border: 1px solid var(--line); background: var(--paper); }
+
+
+/* Desktop workspace: align sticky header, content and footer without stretching
+   forms or losing financial values. The legacy narrow-window fallback is kept. */
+@media (min-width: 1024px) {
+  .admin-layout {
+    --workspace-max: 1900px;
+    --workspace-gutter: clamp(23px, 3.1vw, 58px);
+  }
+
+  .sidebar {
+    height: 100dvh;
+  }
+
+  .sidebar-brand > .brand-logo {
+    min-width: 0;
+  }
+
+  .sidebar-collapse,
+  .nav-link > svg {
+    flex-shrink: 0;
+  }
+
+  .workspace-content {
+    width: 100%;
+    max-width: var(--workspace-max);
+    padding-inline: var(--workspace-gutter);
+    container: admin-content / inline-size;
+  }
+
+  .topbar {
+    padding-inline: max(
+      var(--workspace-gutter),
+      calc((100% - var(--workspace-max)) / 2 + var(--workspace-gutter))
+    );
+  }
+
+  .topbar-left,
+  .breadcrumb,
+  .breadcrumb strong,
+  .topbar-right {
+    min-width: 0;
+  }
+
+  .topbar-left {
+    flex: 1 1 auto;
+  }
+
+  .breadcrumb {
+    white-space: normal;
+  }
+
+  .breadcrumb strong {
+    overflow-wrap: anywhere;
+  }
+
+  .breadcrumb > svg,
+  .topbar-right > :not(.global-search),
+  .global-search > svg {
+    flex-shrink: 0;
+  }
+
+  .topbar-right {
+    flex: 0 1 auto;
+    gap: clamp(8px, 1vw, 14px);
+  }
+
+  .global-search {
+    flex: 0 1 215px;
+    min-width: 108px;
+    max-width: 215px;
+  }
+
+  .page-heading,
+  .panel-heading {
+    flex-wrap: wrap;
+  }
+
+  .page-heading > :first-child,
+  .panel-heading > :first-child {
+    flex: 1 1 240px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .page-actions,
+  .panel-heading > :last-child {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .page-actions {
+    flex: 0 1 auto;
+  }
+
+  .metric-value,
+  .metric.compact strong {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+  }
+
+  .metric-top > span,
+  .metric-detail,
+  .role-card,
+  .reservation-summary > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .metric-top > svg {
+    flex-shrink: 0;
+  }
+
+  .metric.compact {
+    flex-wrap: wrap;
+  }
+
+  .table-wrap,
+  .timeline-scroller,
+  .pricing-calendar-scroll {
+    min-width: 0;
+    max-width: 100%;
+    overscroll-behavior-x: contain;
+  }
+
+  .table-toolbar > .form-field,
+  .toolbar > .form-field,
+  .pricing-calendar-toolbar > .form-field {
+    flex: 1 1 180px;
+    max-width: 100%;
+  }
+
+  .select-option > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .select-option > svg {
+    flex-shrink: 0;
+  }
+
+  .live-form,
+  .live-form > *,
+  .skeleton-stack > *,
+  .reservation-details > * {
+    min-width: 0;
+  }
+
+  .modal-overlay {
+    padding: clamp(12px, 3vh, 30px);
+  }
+
+  .modal {
+    max-height: min(92vh, 1000px, calc(100vh - 2 * clamp(12px, 3vh, 30px)));
+    max-height: min(92dvh, 1000px, calc(100dvh - 2 * clamp(12px, 3vh, 30px)));
+    min-width: 0;
+  }
+
+  .modal-header {
+    gap: 12px;
+  }
+
+  .modal-header h2 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .modal-header > button {
+    flex-shrink: 0;
+  }
+
+  /* Portaled dialogs are not inside the workspace container. */
+  .modal .metric-grid.three,
+  .modal .metric-grid.four,
+  .modal .role-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  }
+
+  .modal .live-details {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  }
+}
+
+/* Use more workspace on QHD/ultrawide without making forms excessively wide. */
+@media (min-width: 2560px) {
+  .admin-layout {
+    --workspace-max: 2400px;
+  }
+}
+
+/* Respond to available content width, including manual sidebar collapse.
+   These rules also apply to the corresponding live-data skeletons. */
+@container admin-content (min-width: 1100px) {
+  .metric-grid.four,
+  .housekeeping-grid,
+  .role-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .overview-bottom-grid,
+  .room-type-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .overview-bottom-grid > :last-child {
+    grid-column: auto;
+  }
+}
+
+@container admin-content (width < 1100px) {
+  .metric-grid.four,
+  .overview-bottom-grid,
+  .room-type-grid,
+  .housekeeping-grid,
+  .role-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-bottom-grid > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container admin-content (width < 940px) {
+  .metric-grid.three,
+  .rate-plan-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-main-grid,
+  .two-column-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .panel {
+    padding: 18px;
+  }
+
+  .metric {
+    padding: 17px 18px;
+  }
+
+  .inventory-toolbar .search-box {
+    width: min(100%, 324px);
+  }
+}
+
+@container admin-content (width < 760px) {
+  .pricing-plan-grid,
+  .service-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .table-toolbar > .form-field,
+  .toolbar > .form-field {
+    flex-basis: 200px;
+  }
+}
+
+@container admin-content (width < 480px) {
+  .metric-grid.three,
+  .metric-grid.four,
+  .overview-bottom-grid,
+  .room-type-grid,
+  .housekeeping-grid,
+  .role-grid,
+  .rate-plan-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
