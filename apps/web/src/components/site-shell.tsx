@@ -3,10 +3,10 @@ import { useLiveData, type Hotel } from '@/lib/live-data';
 import { T, useI18n } from '@/components/language-provider';
 import Link from 'next/link';
 import { Icon } from '@/components/icons';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { notify } from '@/lib/toast';
-import { getCustomerAccount, refreshCustomerSession, signOutCustomer, type Account } from '@/lib/customer-auth';
+import { getCustomerAccount, getCustomerToken, refreshCustomerSession, signOutCustomer, type Account } from '@/lib/customer-auth';
 const links = [
   ['/', 'THE HOTEL'],
   ['/rooms', 'ROOMS & SUITES'],
@@ -33,6 +33,7 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
     .replace(/\(0\)/g, '')
     .replace(/[^+\d]/g, '');
   const path = usePathname();
+  const router = useRouter();
   const [menu, setMenu] = useState(false);
   const [utilityOpen, setUtilityOpen] = useState(false);
   const utilityRef = useRef<HTMLDivElement>(null);
@@ -66,6 +67,21 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
       window.removeEventListener('storage', syncAccount);
     };
   }, []);
+
+  useEffect(() => {
+    const rejected = (event: Event) => {
+      const detail = (event as CustomEvent<{ token: string; path: string; status: number }>).detail;
+      // A late response from a previous session must not log out a new user.
+      if (!detail || detail.token !== getCustomerToken()) return;
+      signOutCustomer();
+      if (detail.path === '/me/bookings' && path === '/reservations') {
+        notify('error', locale === 'vi' ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' : 'Your session has expired. Please sign in again.');
+        router.replace('/account');
+      }
+    };
+    window.addEventListener('dylan-session-rejected', rejected);
+    return () => window.removeEventListener('dylan-session-rejected', rejected);
+  }, [path, router, locale]);
 
   useEffect(() => {
     setMenu(false);

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Icon } from '@/components/icons';
 import { photos, money } from '@/lib/data';
 import { useRooms, useWishlist } from '@/lib/live-data';
-import { getCustomerAccount, registerCustomer, requestPasswordReset, resetCustomerPassword, saveCustomerProfile, signInCustomer, signInWithGoogle, linkGoogleAccount, signOutCustomer } from '@/lib/customer-auth';
+import { getCustomerAccount, registerCustomer, requestPasswordReset, resetCustomerPassword, saveCustomerProfile, signInCustomer, signInWithGoogle, linkGoogleAccount, signOutCustomer, refreshCustomerSession } from '@/lib/customer-auth';
 import { GoogleSignIn } from '@/components/google-sign-in';
 import { errorMessages } from '@/lib/api-client';
 import { notify } from '@/lib/toast';
@@ -26,6 +26,9 @@ export default function AccountPage() {
     [pending, setPending] = useState(false),
     [resetToken, setResetToken] = useState(''),
     [confirmPassword, setConfirmPassword] = useState('');
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
+  const [sessionAttempt, setSessionAttempt] = useState(0);
   const [googleLinked, setGoogleLinked] = useState(false);
   const [hasLocalPassword, setHasLocalPassword] = useState(true);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -43,6 +46,7 @@ export default function AccountPage() {
         const previousSession = activeSession.current;
         activeSession.current = nextSession;
         setSigned(Boolean(validAccount));
+        setSessionUnavailable(false);
         setPassword('');
         setLinkPassword('');
         setLinkOpen(false);
@@ -83,6 +87,16 @@ export default function AccountPage() {
       window.removeEventListener('storage', syncSession);
     };
   }, []);
+  useEffect(() => {
+    let active = true;
+    setCheckingSession(true);
+    void refreshCustomerSession().then(status => {
+      if (!active) return;
+      setSessionUnavailable(status === 'unavailable');
+      setCheckingSession(false);
+    });
+    return () => { active = false; };
+  }, [sessionAttempt]);
   useEffect(() => {
     if (focusOnChange.current) {
       formHeading.current?.focus({ preventScroll: true });
@@ -164,7 +178,15 @@ export default function AccountPage() {
         className="min-h-[420px] lg:min-h-[740px]"
       />
       <div className="account-panel min-w-0 border border-line bg-paper p-7 md:p-12">
-        {!signed
+        {checkingSession ? (
+          <p role="status" className="body-copy">{locale === 'vi' ? 'Đang xác minh phiên đăng nhập…' : 'Checking your session…'}</p>
+        ) : signed && sessionUnavailable ? (
+          <div className="grid gap-5" role="alert">
+            <h2 className="font-display text-3xl">{locale === 'vi' ? 'Không thể xác minh phiên đăng nhập.' : 'Unable to verify your session.'}</h2>
+            <button className="btn-primary" onClick={() => setSessionAttempt(value => value + 1)}>{locale === 'vi' ? 'THỬ LẠI' : 'RETRY'}</button>
+            <button className="btn-outline" onClick={() => { signOutCustomer(); setSessionUnavailable(false); }}>{locale === 'vi' ? 'ĐĂNG NHẬP LẠI' : 'SIGN IN AGAIN'}</button>
+          </div>
+        ) : !signed
           ?
           <div className={`account-auth-view account-auth-${mode}`} key={mode}>
             {mode === 'register' && (

@@ -8,7 +8,7 @@ import { bookingLookupToken, day, hotelToday, isSerializationFailure, isUnique, 
 
 import { bookedPolicy, feeAmount, policyFingerprint } from './pricing-rules';
 import { gatewayConfig } from './payment-gateway';
-import { paymentPolicy, snapshot, noShowDeadline, hotelInstant, POLICY_VERSION, lateArrivalLimit, effectiveNoShowDeadline } from './payment-policy';
+import { paymentPolicy, snapshot, noShowDeadline, hotelInstant, POLICY_VERSION, lateArrivalLimit, effectiveNoShowDeadline, isBookablePaymentChannel } from './payment-policy';
 const ACTIVE = ['CONFIRMED', 'CHECKED_IN'] as const;
 const bookingInclude = { paymentOrder: { select: { id: true, provider: true, channel: true, status: true, amountVnd: true, expiresAt: true } }, guest: true, room: { select: { number: true, cleaningStatus: true } }, roomType: { select: { code: true, nameEn: true, nameVi: true } }, payments: true, services: true, review: { select: { id: true } } } as const;
 
@@ -73,6 +73,11 @@ export class BookingService {
     if (previous) {
       if (previous.payloadHash !== fingerprint) throw new ConflictException('Request ID already used for different booking data.');
       return { ...(actorId ? this.safeBooking(previous) : this.customerBooking(previous)), lookupToken: bookingLookupToken(previous.code, dto.clientRequestId), idempotentReplay: true };
+    }
+    // Existing idempotent requests and historical orders remain valid. Only
+    // new online orders must use a currently offered channel.
+    if (!actorId && !isBookablePaymentChannel(dto.paymentChannel)) {
+      throw new BadRequestException('Payment method is unavailable.');
     }
     const bookingCode = `DGH-${token().slice(0, 12).toUpperCase()}`;
     const lookupToken = bookingLookupToken(bookingCode, dto.clientRequestId);

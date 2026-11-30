@@ -170,6 +170,7 @@ const viMessages: Record<string, string> = {
   'Extension date must be later.': 'Ngày gia hạn phải muộn hơn ngày trả phòng hiện tại.',
   'Idempotency key already used for a different operation.': 'Mã chống trùng lặp đã được sử dụng cho thao tác khác.',
   'Idempotency key conflict.': 'Xung đột mã chống trùng lặp.',
+  'Payment method is unavailable.': 'Phương thức thanh toán không khả dụng.',
   'Insufficient role permissions.': 'Bạn không có đủ quyền thực hiện thao tác này.',
   'Invalid access token.': 'Token truy cập không hợp lệ.',
   'Invalid booking status filter.': 'Bộ lọc trạng thái đặt phòng không hợp lệ.',

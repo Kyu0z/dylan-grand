@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { gatewayConfig, MockGateway, VnpayGateway, verifySignature, vnpayTransaction } from './payment-gateway';
-import { snapshot } from './payment-policy';
+import { BOOKABLE_PAYMENT_CHANNELS, snapshot } from './payment-policy';
 import { sha } from './util';
 import { randomBytes } from 'node:crypto';
 
@@ -12,7 +12,7 @@ export class OnlinePaymentService {
   constructor(private readonly db: PrismaService) { }
   methods() {
     const config = gatewayConfig();
-    return { methods: config ? ['VNPAYQR', 'VNBANK', 'INTCARD'] : [], provider: config?.provider ?? null, environment: config?.environment ?? null, onlineGatewayEnabled: !!config, cardPaymentsEnabled: !!config };
+    return { methods: config ? [...BOOKABLE_PAYMENT_CHANNELS] : [], provider: config?.provider ?? null, environment: config?.environment ?? null, onlineGatewayEnabled: !!config, cardPaymentsEnabled: !!config };
   }
   private async authorized(code: string, lookupToken?: string, customerId?: string) {
     const b = await this.db.booking.findUnique({ where: { code }, include: { paymentOrder: true } });

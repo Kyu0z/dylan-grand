@@ -23,10 +23,11 @@ export function useAdminPath() {
     window.addEventListener('popstate', handler);
     return () => window.removeEventListener('popstate', handler);
   }, []);
-  const go = useCallback((url: string) => {
+  const go = useCallback((url: string, replace = false) => {
     if (url === path)
       return;
-    window.history.pushState({}, '', url);
+    if (replace) window.history.replaceState({}, '', url);
+    else window.history.pushState({}, '', url);
     setPath(url);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [path]);

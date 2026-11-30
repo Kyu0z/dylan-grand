@@ -187,8 +187,9 @@ export default function ReservationsPage() {
         </p>}
         {!loading && !bookings.length && !failed && <div className="border border-line bg-paper p-7">
           <p>
-            {tr('No reservations found.', 'Chưa có đặt phòng.')}
+            {!token && !access.length ? tr('Sign in to view your account reservations, or use your private lookup key.', 'Đăng nhập để xem các đặt phòng trong tài khoản hoặc sử dụng mã tra cứu riêng.') : tr('No reservations found.', 'Chưa có đặt phòng.')}
           </p>
+          {!token && !access.length && <Link className="btn-outline mt-5 mr-3" href="/account">{tr('SIGN IN', 'ĐĂNG NHẬP')}</Link>}
           <Link className="btn-primary mt-5" href="/availability">
             {tr('BOOK A STAY', 'ĐẶT PHÒNG')}
           </Link>

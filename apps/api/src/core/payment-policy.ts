@@ -1,5 +1,10 @@
 export const POLICY_VERSION = '1.1';
+// Keep VNPAYQR readable for orders created before the channel was retired.
 export type PaymentChannel = 'VNPAYQR' | 'VNBANK' | 'INTCARD';
+export const BOOKABLE_PAYMENT_CHANNELS = ['VNBANK', 'INTCARD'] as const;
+export function isBookablePaymentChannel(value: unknown): value is typeof BOOKABLE_PAYMENT_CHANNELS[number] {
+  return BOOKABLE_PAYMENT_CHANNELS.some(channel => channel === value);
+}
 export type PaymentPolicySnapshot = {
   version: string;
   locale: 'en' | 'vi';

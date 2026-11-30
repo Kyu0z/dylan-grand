@@ -47,6 +47,10 @@ export async function apiRequest<T>(path: string, options: Options = {}): Promis
     const record = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
     const messages = readMessages(record.message);
     if (!response.ok) {
+      if (token && typeof window !== 'undefined' && (response.status === 401 ||
+        (response.status === 403 && (path === '/me' || path.startsWith('/me/'))))) {
+        window.dispatchEvent(new CustomEvent('dylan-session-rejected', { detail: { token, path, status: response.status } }));
+      }
       throw new ApiError(response.status, messages.length ? messages : [genericError], typeof record.code === 'string' ? record.code : undefined);
     }
     const header = getHeaderMessage(response);

@@ -27,6 +27,17 @@ test('manager cannot create peer/admin; lower roles cannot navigate staff', () =
   assert.equal(canAccess('RECEPTIONIST', '/staff'), false);
   assert.equal(canAccess('HOUSEKEEPING', '/staff'), false);
 });
+test('all staff roles reject unknown routes and retain existing route permissions', () => {
+  for (const role of ['ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPING']) {
+    assert.equal(canAccess(role, '/not-a-real-route'), false);
+    assert.equal(canAccess(role, '/dashboard'), true);
+    assert.equal(canAccess(role, '/profile/security'), true);
+  }
+  assert.equal(canAccess('CUSTOMER', '/dashboard'), false);
+  assert.equal(canAccess('HOUSEKEEPING', '/payments'), false);
+  assert.equal(canAccess('RECEPTIONIST', '/payments'), true);
+  assert.equal(canAccess('RECEPTIONIST', '/reports'), false);
+});
 test('uses server success message header, sends bearer token and preserves data', async () => {
   globalThis.fetch = async (url, options) => {
     assert.equal(url, `${base}/admin/staff`);

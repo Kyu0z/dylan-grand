@@ -74,19 +74,36 @@ export async function requestPasswordReset(email: string, locale: 'en' | 'vi') {
 export async function resetCustomerPassword(token: string, password: string) {
   return (await request('/auth/reset-password', 'POST', { token, password })).messages;
 }
-export async function refreshCustomerSession() {
+type SessionCheck = 'authenticated' | 'anonymous' | 'unavailable';
+let sessionCheck: { token: string; promise: Promise<SessionCheck> } | null = null;
+
+export function refreshCustomerSession(): Promise<SessionCheck> {
   const session = getSession();
-  if (!session) return;
-  try {
-    const { data: profile } = await request<CustomerProfile>('/me', 'GET', undefined, session.accessToken);
-    if (getSession()?.accessToken === session.accessToken) setSession({ ...session, profile });
-  } catch (error) {
-    if (error instanceof ApiError && [401, 403].includes(error.status) && getSession()?.accessToken === session.accessToken) {
-      signOutCustomer();
-      notify('error', error.messages);
+  if (!session) return Promise.resolve('anonymous');
+  if (sessionCheck?.token === session.accessToken) return sessionCheck.promise;
+  const check = async (): Promise<SessionCheck> => {
+    try {
+      const { data: profile } = await request<CustomerProfile>('/me', 'GET', undefined, session.accessToken);
+      if (getSession()?.accessToken === session.accessToken) setSession({ ...session, profile });
+      return getSession() ? 'authenticated' : 'anonymous';
+    } catch (error) {
+      if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        if (getSession()?.accessToken === session.accessToken) {
+          signOutCustomer();
+          notify('error', error.messages);
+        }
+        return getSession() ? 'authenticated' : 'anonymous';
+      }
+      // A transient error does not destroy the session, but private pages can fail closed.
+      const current = getSession();
+      return current?.accessToken === session.accessToken ? 'unavailable' : current ? 'authenticated' : 'anonymous';
     }
-    // Transient connection failures do not destroy a valid local session.
-  }
+  };
+  const promise: Promise<SessionCheck> = check().finally(() => {
+    if (sessionCheck?.promise === promise) sessionCheck = null;
+  });
+  sessionCheck = { token: session.accessToken, promise };
+  return promise;
 }
 export async function saveCustomerProfile(fullName: string, phone: string, preferences: string) {
   const session = getSession();

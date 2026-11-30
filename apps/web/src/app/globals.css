@@ -505,8 +505,10 @@ body,
   -webkit-mask-image: url('/brand/dylan-art-deco-horizontal.svg');
   mask-image: url('/brand/dylan-art-deco-horizontal.svg');
 }
-.site-footer-brand-link { color: #e8d9bf; }
-.site-footer-brand-link:hover { color: #f9eee0; }
+.site-footer-brand-link,
+.site-footer-brand-link:hover { color: #ffffff; }
+[data-theme='night'] .site-footer-brand-link,
+[data-theme='night'] .site-footer-brand-link:hover { color: #e8d9bf; }
 .site-brand-stacked {
   width: clamp(135px, 15vw, 187px);
   aspect-ratio: 650 / 516;
@@ -1167,14 +1169,33 @@ html[lang='vi'] .hero-title {
   place-items: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--line);
-  background: var(--paper);
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-button);
+  background: var(--gold);
   color: var(--ink);
   box-shadow: 0 4px 15px -7px var(--overlay);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+.site-floating-button:hover,
+.site-floating-button[aria-expanded='true'] {
+  background: #d5c09a;
+  border-color: #d5c09a;
+}
+[data-theme='night'] .site-floating-button {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--line);
+}
+[data-theme='night'] .site-floating-button:hover,
+[data-theme='night'] .site-floating-button[aria-expanded='true'] {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+.site-floating-button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
 }
 .site-utility-dock { position: relative; }
-.site-utility-trigger { border-color: var(--gold); border-radius: 7px; }
-.site-utility-trigger[aria-expanded='true'] { background: var(--gold); color: #1d2923; }
 .site-utility-panel {
   position: absolute;
   right: 0;
@@ -1209,7 +1230,10 @@ html[lang='vi'] .hero-title {
   .site-floating-actions { right: 1.5rem; bottom: 1.5rem; }
   .site-floating-button { width: 48px; height: 48px; }
 }
-@media (min-width: 1280px) { .site-floating-actions { z-index: 40; } .site-utility-dock { display: none; } }
+@media (min-width: 1280px) {
+  .site-floating-actions { z-index: 40; }
+  .site-utility-dock { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .language-slider { transition: none; } .site-utility-panel { animation: none; } }
 
 /* Shared rate conditions, used at selection and final review. */
