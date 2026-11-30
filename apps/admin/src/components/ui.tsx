@@ -715,6 +715,7 @@ export function SearchBox({ value, onChange, placeholder }: {
 }
 export function useToast() {
   const [toast, setToast] = useState('');
+  const { t } = useLocale();
   useEffect(() => {
     if (!toast)
       return;
@@ -724,9 +725,13 @@ export function useToast() {
   return {
     toast,
     notify: setToast,
-    Toast: () => toast ? <div className="toast" role="status">
-      <Icon name="check" />
-      {toast}
+    Toast: () => toast ? <div className="toast admin-toast info">
+      <span className="admin-toast-symbol" aria-hidden="true">i</span>
+      <div className="admin-toast-copy" role="status" aria-atomic="true">
+        <strong>{t(L('Information', 'Thông tin'))}</strong>
+        <div>{toast}</div>
+      </div>
+      <button type="button" className="admin-toast-close" aria-label={t(L('Close notification', 'Đóng thông báo'))} onClick={() => setToast('')}>×</button>
     </div> : null,
   };
 }

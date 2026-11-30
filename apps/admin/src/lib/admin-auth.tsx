@@ -62,7 +62,22 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const logout = async () => { try { await api('/auth/staff/logout', { method: 'POST' }); } finally { clear(); } };
   return <AuthContext.Provider value={{ user, loading, sessionError, login, logout, clear, refresh, api, notify }}>
     {children}
-    <div className="admin-toast-stack" aria-label={t(L('Notifications', 'Thông báo'))}>{toasts.map(item => <div key={item.id} className={`admin-toast ${item.error ? 'error' : 'success'}`} role={item.error ? 'alert' : 'status'}><div><strong>{t(item.error ? L('Attention', 'Thông báo lỗi') : L('Success', 'Thành công'))}</strong>{item.messages.map((message, i) => <div key={i}>{translateApiMessage(message, language, x => x)}</div>)}</div><button type="button" aria-label={t(L('Close notification', 'Đóng thông báo'))} onClick={() => setToasts(old => old.filter(x => x.id !== item.id))}>×</button></div>)}</div>
+    <div className="admin-toast-stack" aria-label={t(L('Notifications', 'Thông báo'))}>
+      {toasts.map(item => (
+        <div key={item.id} className={`admin-toast ${item.error ? 'error' : 'success'}`}>
+          <span className="admin-toast-symbol" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              {item.error ? <><circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 4h.01" /></> : <path d="m5 12 4 4L19 6" />}
+            </svg>
+          </span>
+          <div className="admin-toast-copy" role={item.error ? 'alert' : 'status'} aria-atomic="true">
+            <strong>{t(item.error ? L('Attention', 'Thông báo lỗi') : L('Success', 'Thành công'))}</strong>
+            {item.messages.map((message, i) => <div key={i}>{translateApiMessage(message, language, x => x)}</div>)}
+          </div>
+          <button type="button" className="admin-toast-close" aria-label={t(L('Close notification', 'Đóng thông báo'))} onClick={() => setToasts(old => old.filter(x => x.id !== item.id))}>×</button>
+        </div>
+      ))}
+    </div>
   </AuthContext.Provider>;
 }
 export function useAdminAuth() { const ctx = useContext(AuthContext); if (!ctx) throw new Error('AdminAuthProvider required'); return ctx; }

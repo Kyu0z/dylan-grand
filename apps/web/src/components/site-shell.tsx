@@ -13,9 +13,25 @@ const links = [
   ['/availability', 'AVAILABILITY'],
   ['/experiences', 'EXPERIENCES']
 ];
+// Public contact details retained from the approved footer. The live Hotel
+// Information configuration takes precedence whenever a field is populated.
+const footerContactDefaults = {
+  address: 'Eynsham Park, Oxfordshire, OX29 6PN, England',
+  email: 'hellodylangrand@gmail.com',
+  phone: '+44 (0) 1993 685800',
+};
+
 export default function SiteShell({ children }: { children: ReactNode; }) {
   const { t, locale, setLocale } = useI18n();
   const hotel = useLiveData<Hotel>('/hotel');
+  const footerContact = {
+    address: hotel.data?.address?.trim() || footerContactDefaults.address,
+    email: hotel.data?.email?.trim() || footerContactDefaults.email,
+    phone: hotel.data?.phone?.trim() || footerContactDefaults.phone,
+  };
+  const footerPhoneHref = footerContact.phone
+    .replace(/\(0\)/g, '')
+    .replace(/[^+\d]/g, '');
   const path = usePathname();
   const [menu, setMenu] = useState(false);
   const [utilityOpen, setUtilityOpen] = useState(false);
@@ -267,40 +283,45 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
     <main id="main-content">
       {children}
     </main>
-    <footer className="bg-forest py-20 text-surface">
+    <footer className="site-footer">
       <div className="container-site">
-        <div className="grid gap-12 border-b border-surface/25 pb-14 md:grid-cols-2 lg:grid-cols-4">
-          <div>
+        <div className="site-footer-grid">
+          <div className="site-footer-brand">
             <Link href="/" className="site-footer-brand-link" aria-label="Dylan Grand Hotel — Home">
               <span className="site-brand-stacked" aria-hidden="true" />
             </Link>
-            <p className="mt-6 max-w-[260px] text-sm leading-8 text-surface/70"><T>{"An intimate escape in southern England. Quietly extraordinary, effortlessly yours."}</T></p>
+            <p className="site-footer-tagline"><T>{"An intimate escape in southern England. Quietly extraordinary, effortlessly yours."}</T></p>
           </div>
-          <div>
-            <h3 className="eyebrow text-gold"><T>{"EXPLORE"}</T></h3>
-            <div className="mt-5 grid gap-3 text-sm">
-              {links.slice(0, 4).map(([href, label]) => <Link href={href} key={href} className="hover:text-gold">
-                {t(label)}
-              </Link>)}
+          <div className="site-footer-column">
+            <h3 className="site-footer-heading"><T>{"EXPLORE"}</T></h3>
+            <div className="site-footer-links">
+              {links.map(([href, label]) => <Link href={href} key={href}>{t(label)}</Link>)}
             </div>
           </div>
-          <div>
-            <h3 className="eyebrow text-gold"><T>{"YOUR STAY"}</T></h3>
-            <div className="mt-5 grid gap-3 text-sm">
+          <div className="site-footer-column">
+            <h3 className="site-footer-heading"><T>{"YOUR STAY"}</T></h3>
+            <div className="site-footer-links">
               <Link href="/booking"><T>{"Your reservation"}</T></Link>
               <Link href="/reservations"><T>{"Manage a booking"}</T></Link>
               <Link href="/account"><T>{"My account"}</T></Link>
             </div>
           </div>
-          <div>
-            <h3 className="eyebrow text-gold"><T>{"THE LOCATION"}</T></h3>
-            <div className="mt-5 grid gap-3 text-sm leading-8">{hotel.data?.address && <p>{hotel.data.address}</p>}{hotel.data?.email && <a href={`mailto:${hotel.data.email}`}>{hotel.data.email}</a>}{hotel.data?.phone && <a href={`tel:${hotel.data.phone}`}>{hotel.data.phone}</a>}<Link href="/experiences#contact">{locale === 'vi' ? 'Liên hệ' : 'Contact us'}</Link></div>
+          <div className="site-footer-column">
+            <h3 className="site-footer-heading"><T>{"THE LOCATION"}</T></h3>
+            <div className="site-footer-links site-footer-contact">
+              <address className="site-footer-address">{footerContact.address}</address>
+              <a href={`mailto:${footerContact.email}`}>{footerContact.email}</a>
+              <a href={`tel:${footerPhoneHref}`}>{footerContact.phone}</a>
+              <Link href="/experiences#contact" className="site-footer-contact-link">
+                {locale === 'vi' ? 'Liên hệ' : 'Contact us'}
+                <Icon name="arrow-up-right" size={14} aria-hidden="true" />
+              </Link>
+            </div>
           </div>
         </div>
-        <div className="flex flex-wrap justify-between gap-5 pt-8 text-[10px] tracking-widest text-surface/60">
-          <div className="flex flex-wrap gap-x-5 gap-y-3 text-xs">{[['/booking-policy', 'Booking & Cancellation Policy', 'Chính sách đặt phòng và hủy phòng'], ['/terms-and-conditions', 'Terms & Conditions', 'Điều khoản và điều kiện'], ['/privacy-policy', 'Privacy Policy', 'Chính sách bảo mật'], ['/cookie-policy', 'Cookie Policy', 'Chính sách cookie']].map(([href, en, vi]) => <Link key={href} href={href}>{locale === 'vi' ? vi : en}</Link>)}</div>
+        <div className="site-footer-legal">
+          <div className="site-footer-legal-links">{[['/booking-policy', 'Booking & Cancellation Policy', 'Chính sách đặt phòng và hủy phòng'], ['/terms-and-conditions', 'Terms & Conditions', 'Điều khoản và điều kiện'], ['/privacy-policy', 'Privacy Policy', 'Chính sách bảo mật'], ['/cookie-policy', 'Cookie Policy', 'Chính sách cookie']].map(([href, en, vi]) => <Link key={href} href={href}>{locale === 'vi' ? vi : en}</Link>)}</div>
           <span>© {new Date().getFullYear()} <T>{"DYLAN GRAND HOTEL"}</T></span>
-
         </div>
       </div>
     </footer>

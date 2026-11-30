@@ -1457,19 +1457,10 @@ button.mono-link:hover {
 
 .toast {
   position: fixed;
-  bottom: 27px;
-  right: 30px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  background: var(--forest);
-  color: var(--paper);
-  box-shadow: var(--shadow);
-  border-radius: 9px;
-  padding: 13px 18px;
-  font-size: 12px;
-  font-weight: 600;
-  z-index: 60;
+  bottom: 24px;
+  right: 24px;
+  width: min(380px, calc(100vw - 48px));
+  z-index: 199;
 }
 
 .summary-box {
@@ -3552,44 +3543,59 @@ body,
   z-index: 200;
   display: grid;
   gap: 9px;
-  width: min(360px,calc(100vw - 48px));
+  width: min(380px, calc(100vw - 48px));
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  pointer-events: none;
 }
 
 .admin-toast {
-  display: flex;
+  --toast-accent: var(--success);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
   gap: 12px;
-  justify-content: space-between;
   background: var(--paper);
   border: 1px solid var(--line);
-  border-left: 4px solid var(--success);
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow);
+  border-top: 2px solid var(--gold);
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 28px -8px var(--overlay);
   font-size: 12px;
   color: var(--ink);
+  pointer-events: auto;
 }
 
-.admin-toast.error {
-  border-left-color: var(--danger);
+.admin-toast.error { --toast-accent: var(--danger); }
+.admin-toast.info { --toast-accent: var(--info); }
+.admin-toast-symbol {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--toast-accent) 12%, transparent);
+  color: var(--toast-accent);
+  font-weight: 700;
+  font-size: 16px;
 }
-
-.admin-toast strong {
-  display: block;
-  margin-bottom: 4px;
-}
-
-.admin-toast button {
+.admin-toast-copy { min-width: 0; overflow-wrap: anywhere; color: var(--muted); line-height: 1.55; }
+.admin-toast-copy strong { display: block; color: var(--toast-accent); margin-bottom: 4px; font-size: 13px; }
+.admin-toast-copy > div + div { margin-top: 4px; }
+.admin-toast-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   border: 0;
-  background: none;
+  border-radius: 4px;
+  background: transparent;
   color: var(--muted);
-  align-self: flex-start;
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1;
 }
-
-.admin-toast > div {
-  overflow-wrap: anywhere;
-}
+.admin-toast-close:hover { background: var(--surface-alt); color: var(--ink); }
+.admin-toast-close:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 @media (max-width: 1199px) {
   .staff-auth-split {
