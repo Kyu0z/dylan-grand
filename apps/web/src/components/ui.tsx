@@ -1,4 +1,5 @@
 'use client';
+import { RoomSkeleton, Skeleton } from './skeleton';
 import { T, useI18n } from '@/components/language-provider';
 import { useEffect, useState, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -16,10 +17,19 @@ export function Eyebrow({ children, light = false }: { children: ReactNode; ligh
     {typeof children === 'string' ? t(children) : children}
   </span>;
 }
-export function Photo({ src, alt, className = '', priority = false }: { src: string; alt: string; className?: string; priority?: boolean; }) {
+type PhotoProps = { src: string; alt: string; className?: string; priority?: boolean; srcSet?: string; sizes?: string; fixedPanel?: boolean };
+export function Photo(props: PhotoProps) {
+  // Reset the image loading state on source changes, including cached images.
+  return <PhotoImage key={JSON.stringify([props.src, props.srcSet])} {...props} />;
+}
+function PhotoImage({ src, alt, className = '', priority = false, srcSet, sizes, fixedPanel = false }: PhotoProps) {
   const { t } = useI18n();
-  return <div className={`photo-frame group ${className}`}>
-    <img className="photo-img" src={src} alt={t(alt)} loading={priority ? 'eager' : 'lazy'} />
+  const image = useRef<HTMLImageElement>(null);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => { if (image.current?.complete) setSettled(true); }, []);
+  return <div className={`photo-frame ${fixedPanel ? '' : 'group'} ${className}`}>
+    <img ref={image} className={fixedPanel ? 'absolute inset-0 h-full w-full object-cover object-center' : 'photo-img'} src={src} srcSet={srcSet} sizes={sizes} alt={t(alt)} loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined} decoding="async" onLoad={() => setSettled(true)} onError={() => setSettled(true)} />
+    {!settled && <Skeleton className="absolute inset-0 h-full w-full" />}
   </div>;
 }
 export function RoomCard({ room, compact = false, onOpen }: { room: Room; compact?: boolean; onOpen?: (room: Room) => void; }) {
@@ -48,7 +58,7 @@ export function RoomCard({ room, compact = false, onOpen }: { room: Room; compac
         }}
         className="absolute right-5 top-5 grid h-11 w-11 place-items-center rounded-full bg-paper text-xl text-ink shadow-md"
       >
-        <Icon name="heart" filled={liked} size={20} />
+        {wishlist.loading ? <Skeleton className="h-5 w-5 rounded-full" /> : <Icon name="heart" filled={liked} size={20} />}
       </button>
     </div>
     <div className="flex flex-1 flex-col gap-3 px-2 py-6">
@@ -140,7 +150,10 @@ export function RoomDetail({ room, onClose }: { room: Room; onClose: () => void;
   </div>;
 }
 export function RoomsGrid({ count = 3 }: { count?: number; }) {
-  const { rooms } = useRooms();
+  const { rooms, loading, failed, reload } = useRooms();
+  const { t } = useI18n();
+  if (loading) return <RoomSkeleton count={count} />;
+  if (failed) return <button className="btn-outline" onClick={reload}>{t('Unable to load rooms. Retry')}</button>;
   return <div className="grid gap-7 md:grid-cols-2 xl:grid-cols-3">
     {rooms.slice(0, count).map(r => <RoomCard key={r.id} room={r} />)}
   </div>;

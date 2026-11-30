@@ -4021,3 +4021,32 @@ body,
 .money-input {
   font-variant-numeric: tabular-nums;
 }
+
+/* Skeletons mirror live panels, metrics and tables using existing theme tokens. */
+.admin-skeleton {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 14px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--line) 75%, var(--paper));
+  background-image: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--gold) 20%, transparent) 50%, transparent 80%);
+  background-size: 220% 100%;
+  animation: admin-skeleton-shimmer 1.7s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes admin-skeleton-shimmer { from { background-position: 160% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .admin-skeleton { animation: none; background-image: none; } }
+.skeleton-contents { display: contents; }
+.skeleton-stack { display: grid; gap: 14px; min-width: 0; }
+.skeleton-table td { min-width: 75px; }
+.skeleton-cell { display: grid; gap: 8px; }
+.admin-skeleton.skeleton-small { height: 10px; }
+.admin-skeleton.skeleton-badge { width: 78px; max-width: 100%; height: 24px; border-radius: 999px; }
+.skeleton-actions { display: flex; gap: 6px; }
+.admin-skeleton.skeleton-square { width: 28px; height: 28px; }
+.admin-skeleton.skeleton-calendar-slot { height: 30px; min-width: 55px; }
+.admin-skeleton.skeleton-value { width: 100px; max-width: 100%; height: 32px; }
+.admin-skeleton.skeleton-title { height: 22px; }
+.admin-skeleton.skeleton-field { height: 42px; }
+.skeleton-day { min-height: 72px; display: grid; align-content: space-between; gap: 10px; border: 1px solid var(--line); background: var(--paper); }

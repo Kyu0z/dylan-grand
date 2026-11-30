@@ -39,6 +39,14 @@ export const photos = {
   editorialDining: photo('photo-1551882547-ff40c63fe5fa', 1600),
   editorialExperience: photo('photo-1520250497591-112f2f40a3f4', 1800)
 };
+// Dedicated account artwork: Heritage Entrance (Pexels / Sveta Moisseyeva).
+export const accountHero = {
+  src: pexels(36371262, 2400),
+  srcSet: [640, 960, 1280, 1600, 2000, 2400]
+    .map((width) => `${pexels(36371262, width)} ${width}w`)
+    .join(', '),
+};
+
 // Decorative fallback images only. Operational room data is loaded from the API.
 export const roomArtwork = [
   {

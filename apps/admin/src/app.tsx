@@ -1,3 +1,4 @@
+import { LoadingRegion, MetricSkeleton, FormSkeleton } from './components/skeleton';
 import { useEffect, useState } from 'react';
 import { AdminShell, useAdminPath } from './components/shell';
 import { Button, Card, Icon, Metric, PageHeader } from './components/ui';
@@ -20,17 +21,19 @@ function Dashboard() {
   const { api } = useAdminAuth();
   const [data, setData] = useState<DashboardData | null>(null);
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     setFailed(false);
+    setLoading(true);
     api<DashboardData>('/admin/dashboard')
       .then(result => {
         if (active) setData(result);
       })
       .catch(() => {
         if (active) setFailed(true);
-      });
+      }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [api, attempt]);
   return <div className="page-stack">
@@ -41,7 +44,7 @@ function Dashboard() {
         {t(L('Refresh', 'Tải lại'))}
       </Button>}
     />
-    {failed ? <Card>
+    {loading ? <LoadingRegion><MetricSkeleton labels={[t(L('Sellable rooms', 'Phòng có thể bán')), t(L('Total reservations', 'Tổng lượt đặt phòng')), t(L('Arrivals today', 'Khách đến hôm nay')), t(L('Departures today', 'Khách đi hôm nay')), t(L('Dirty rooms', 'Phòng cần dọn'))]} /></LoadingRegion> : failed ? <Card>
       {t(L('Unable to load overview. Please retry.', 'Không thể tải tổng quan. Vui lòng thử lại.'))}
     </Card> : <div className="metric-grid three">
       <Metric
@@ -87,7 +90,8 @@ function Router() {
   }, [path, user, loading, sessionError, isPublic, go]);
   if (isPublic && path !== '/login')
     return <AuthPage key={path} path={path} go={go} />;
-  if (loading || sessionError)
+  if (loading && !sessionError) return <main className="auth-session-state"><div style={{ width: "min(360px, 100%)" }}><LoadingRegion><FormSkeleton /></LoadingRegion></div></main>;
+  if (sessionError)
     return <main className="auth-session-state">
       <Icon name="shield" size={32} />
       <p>

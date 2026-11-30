@@ -1,4 +1,5 @@
 'use client';
+import { ServiceSkeleton, ReviewSkeleton, RoomSkeleton } from '@/components/skeleton';
 import { useState, useRef, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/components/language-provider';
@@ -12,7 +13,8 @@ export default function ExperiencesPage() {
   const tr = (en: string, vi: string) => locale === 'vi' ? vi : en;
   const services = useLiveData<Service[]>('/services');
   const reviews = useLiveData<Review[]>('/reviews');
-  const { rooms } = useRooms();
+  const catalog = useRooms();
+  const { rooms } = catalog;
   const wish = useWishlist();
   const [contact, setContact] = useState({ name: '', email: '', topic: 'General enquiry', message: '' });
   const [busy, setBusy] = useState(false);
@@ -41,9 +43,7 @@ export default function ExperiencesPage() {
     failed: boolean;
     reload: () => void;
   }, empty: boolean) {
-    return d.loading ? <p>
-      {tr('Loading…', 'Đang tải…')}
-    </p> : d.failed ? <button className="btn-outline" onClick={d.reload}>
+    return d.loading ? null : d.failed ? <button className="btn-outline" onClick={d.reload}>
       {tr('Unable to load. Retry', 'Không tải được. Thử lại')}
     </button> : empty ? <p className="body-copy">
       {tr('No items available.', 'Chưa có dữ liệu.')}
@@ -67,7 +67,7 @@ export default function ExperiencesPage() {
     </section>
     <section id="services" className="container-site section-pad">
       <SectionTitle index={tr('01 / EXPERIENCES', '01 / TRẢI NGHIỆM')} title={tr('A little space to', 'Không gian để')} italic={tr('simply be.', 'tận hưởng.')} />
-      {state(services, !services.data?.length)}
+      {services.loading ? <ServiceSkeleton /> : state(services, !services.data?.length)}
       <div className="grid gap-8 md:grid-cols-2">
         {(services.data ?? []).map((s, index) => {
           const name = (locale === 'vi' ? s.nameVi : null) || s.name;
@@ -102,7 +102,7 @@ export default function ExperiencesPage() {
     <section className="section-pad bg-paper">
       <div className="container-site">
         <SectionTitle index={tr('02 / GUEST REVIEWS', '02 / ĐÁNH GIÁ')} title={tr('Thoughts from', 'Cảm nhận từ')} italic={tr('our guests.', 'khách lưu trú.')} />
-        {state(reviews, !reviews.data?.length)}
+        {reviews.loading ? <ReviewSkeleton /> : state(reviews, !reviews.data?.length)}
         <div className="grid gap-6 md:grid-cols-2">
           {(reviews.data ?? []).map(r => <article key={r.id} className="border border-line p-6">
             <Eyebrow>{r.stars}/5 ★</Eyebrow>
@@ -130,14 +130,17 @@ export default function ExperiencesPage() {
     </section>
     <section className="container-site section-pad">
       <SectionTitle index={tr('03 / YOUR SAVED ROOMS', '03 / PHÒNG ĐÃ LƯU')} title={tr('Spaces to', 'Không gian')} italic={tr('remember.', 'đáng nhớ.')} />
+      {(catalog.loading || wish.loading) && <RoomSkeleton variant="saved" />}
+      {!catalog.loading && !wish.loading && (catalog.failed || wish.failed) && <p role="alert">{tr('Unable to load saved rooms.', 'Không thể tải phòng đã lưu.')} {catalog.failed && <button className="btn-outline" onClick={catalog.reload}>{tr('Retry', 'Thử lại')}</button>}</p>}
       <div className="grid gap-8 md:grid-cols-3">
-        {rooms.filter(r => wish.codes.includes(r.id)).map(r => <Link key={r.id} href={`/rooms?room=${encodeURIComponent(r.id)}`}>
+        {!catalog.loading && !wish.loading && !catalog.failed && !wish.failed && rooms.filter(r => wish.codes.includes(r.id)).map(r => <Link key={r.id} href={`/rooms?room=${encodeURIComponent(r.id)}`}>
           <Photo src={r.images[0]} alt={r.name} className="aspect-[4/3]" />
           <h3 className="font-display mt-5 text-3xl">
             {r.name}
           </h3>
         </Link>)}
       </div>
+      {!catalog.loading && !wish.loading && !catalog.failed && !wish.failed && !rooms.some(r => wish.codes.includes(r.id)) && <p className="body-copy">{tr('No saved rooms yet.', 'Chưa có phòng đã lưu.')}</p>}
       <Link href="/rooms" className="line-link mt-5">
         {tr('EXPLORE ROOMS', 'KHÁM PHÁ PHÒNG')}
         <Arrow />

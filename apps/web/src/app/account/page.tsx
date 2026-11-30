@@ -1,9 +1,10 @@
 'use client';
+import { FormSkeleton, RoomSkeleton } from '@/components/skeleton';
 import { T, useI18n } from '@/components/language-provider';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Icon } from '@/components/icons';
-import { photos, money } from '@/lib/data';
+import { accountHero, money } from '@/lib/data';
 import { useRooms, useWishlist } from '@/lib/live-data';
 import { getCustomerAccount, registerCustomer, requestPasswordReset, resetCustomerPassword, saveCustomerProfile, signInCustomer, signInWithGoogle, linkGoogleAccount, signOutCustomer, refreshCustomerSession } from '@/lib/customer-auth';
 import { GoogleSignIn } from '@/components/google-sign-in';
@@ -13,8 +14,10 @@ import { Photo, PageIntro, Eyebrow, Arrow } from '@/components/ui';
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
 export default function AccountPage() {
   const { t, locale } = useI18n();
-  const { rooms } = useRooms();
-  const { codes: wishlist } = useWishlist();
+  const catalog = useRooms();
+  const { rooms } = catalog;
+  const wish = useWishlist();
+  const { codes: wishlist } = wish;
   const [mode, setMode] = useState<Mode>('login'),
     [name, setName] = useState(''),
     [email, setEmail] = useState(''),
@@ -173,13 +176,10 @@ export default function AccountPage() {
       description={t("A space for your preferences, the rooms you love and the little details that make a stay yours.")}
     />
     <section className="container-site grid gap-10 pb-25 lg:grid-cols-[44%_56%]">
-      <Photo src={photos.interior}
-        alt={t("Luxury hotel welcome lounge")}
-        className="min-h-[420px] lg:min-h-[740px]"
-      />
+      <Photo src={accountHero.src} srcSet={accountHero.srcSet} sizes="(min-width: 1024px) 44vw, 100vw" alt={locale === 'vi' ? 'Lối vào biệt thự phong cách châu Âu' : 'Elegant European-style mansion entrance'} priority fixedPanel className="min-h-[420px] lg:min-h-[740px]" />
       <div className="account-panel min-w-0 border border-line bg-paper p-7 md:p-12">
         {checkingSession ? (
-          <p role="status" className="body-copy">{locale === 'vi' ? 'Đang xác minh phiên đăng nhập…' : 'Checking your session…'}</p>
+          <FormSkeleton fields={signed ? 4 : mode === 'register' ? 3 : mode === 'forgot' ? 1 : 2} />
         ) : signed && sessionUnavailable ? (
           <div className="grid gap-5" role="alert">
             <h2 className="font-display text-3xl">{locale === 'vi' ? 'Không thể xác minh phiên đăng nhập.' : 'Unable to verify your session.'}</h2>
@@ -353,15 +353,17 @@ export default function AccountPage() {
       <div className="container-site">
         <Eyebrow><T>{"YOUR FAVOURITES"}</T></Eyebrow>
         <h2 className="section-heading mt-5"><T>{"Consider every moment,"}</T>{" "}<em><T>{"yours."}</T></em></h2>
+        {(catalog.loading || wish.loading || checkingSession) && <div className="mt-10"><RoomSkeleton variant="saved" /></div>}
+        {!catalog.loading && !wish.loading && !checkingSession && (catalog.failed || wish.failed) && <p role="alert" className="mt-10">{locale === 'vi' ? 'Không thể tải phòng đã lưu.' : 'Unable to load saved rooms.'} {catalog.failed && <button className="btn-outline" onClick={catalog.reload}>{locale === 'vi' ? 'Thử lại' : 'Retry'}</button>}</p>}
         <div className="mt-10 grid gap-6 md:grid-cols-3">
-          {rooms.filter(r => wishlist.includes(r.id)).map(r => <Link href={`/rooms?room=${r.id}`} className="group" key={r.id}>
+          {!checkingSession && !catalog.loading && !wish.loading && !catalog.failed && !wish.failed && rooms.filter(r => wishlist.includes(r.id)).map(r => <Link href={`/rooms?room=${r.id}`} className="group" key={r.id}>
             <Photo src={r.images[0]} alt={t(r.name)} className="aspect-[4/3]" />
             <h3 className="font-display mt-4 text-4xl">
               {t(r.name)}
             </h3>
             <span className="text-xs text-muted">{money(r.price)} <T>{"/ night"}</T></span>
           </Link>)}
-          {wishlist.length === 0 && <div className="border border-line p-9 md:col-span-3">
+          {!checkingSession && !catalog.loading && !wish.loading && !catalog.failed && !wish.failed && !rooms.some(r => wishlist.includes(r.id)) && <div className="border border-line p-9 md:col-span-3">
             <p className="body-copy"><T>{"No favourite rooms yet. Select the heart icon on any room to save it here."}</T></p>
             <Link href="/rooms" className="line-link mt-7"><T>{"DISCOVER ROOMS"}</T>{" "}<Arrow /></Link>
           </div>}

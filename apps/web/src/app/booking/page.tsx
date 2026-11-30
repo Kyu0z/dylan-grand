@@ -1,4 +1,5 @@
 'use client';
+import { BookingSkeleton, RateSkeleton, ServiceSkeleton, LoadingRegion, Skeleton, PriceSkeleton } from '@/components/skeleton';
 import { redirectToPayment } from '@/lib/payment-return';
 import { BookingPayment } from '@/components/booking-payment';
 import { RatePolicyDetails } from '@/components/rate-policy-details';
@@ -163,9 +164,7 @@ export default function BookingPage() {
     }
   };
   if (!stay || catalog.loading)
-    return <main className="container-site py-24">
-      {tr('Loading your stay…', 'Đang tải kỳ nghỉ…')}
-    </main>;
+    return <BookingSkeleton />;
   if (catalog.failed || !room)
     return <main className="container-site py-24">
       <p>
@@ -232,7 +231,7 @@ export default function BookingPage() {
             </h2>
             <div className="mt-7 grid gap-4">
               {plans.failed && <button type="button" className="btn-outline" onClick={plans.reload}>{tr('Retry loading rate plans', 'Tải lại gói giá')}</button>}
-              {plans.loading && <p className="body-copy">{tr('Loading rate plans…', 'Đang tải gói giá…')}</p>}
+              {plans.loading && <RateSkeleton />}
               {(plans.data ?? []).map(p => (<div key={p.code} className={`booking-rate-card ${rate === p.code ? 'is-selected' : ''}`}>
                 <label className="booking-rate-heading">
                   <input type="radio" name="rate" value={p.code} checked={rate === p.code} onChange={() => setRate(p.code)} className="accent-gold" />
@@ -257,9 +256,7 @@ export default function BookingPage() {
             <h2 className="font-display mt-5 text-5xl">
               {tr('A little extra.', 'Thêm trải nghiệm.')}
             </h2>
-            {services.loading ? <p>
-              {tr('Loading services…', 'Đang tải dịch vụ…')}
-            </p> : services.failed ? <button type="button" className="btn-outline" onClick={services.reload}>
+            {services.loading ? <ServiceSkeleton editorial /> : services.failed ? <button type="button" className="btn-outline" onClick={services.reload}>
               {tr('Retry loading services', 'Tải lại dịch vụ')}
             </button> : <div className="mt-6 grid gap-4">
               {(services.data ?? []).map((s, index) => {
@@ -388,7 +385,7 @@ export default function BookingPage() {
               <fieldset className="grid gap-2"><legend className="field-label">{tr('Payment method', 'Phương thức thanh toán')}</legend>
                 {availablePaymentOptions.map(({ id, en, vi }) => <label key={id} className="flex items-center gap-3 border border-line p-4"><input type="radio" name="paymentChannel" checked={paymentChannel === id} onChange={() => setPaymentChannel(id)} />{tr(en, vi)}</label>)}
               </fieldset>
-              {methods.loading && <p role="status">{tr('Loading payment methods…', 'Đang tải phương thức thanh toán…')}</p>}
+              {methods.loading && <LoadingRegion className="grid gap-3">{[0, 1].map(i => <div key={i} className="flex items-center gap-3 border border-line p-4"><Skeleton className="h-4 w-4 rounded-full" /><Skeleton className="h-4 w-1/2" /></div>)}</LoadingRegion>}
               {methods.failed && <p role="alert">{tr('Unable to load payment methods. Please retry.', 'Không thể tải phương thức thanh toán. Vui lòng thử lại.')}</p>}
               {!methods.loading && !methods.failed && !availablePaymentOptions.length && <p role="status">{tr('Online payment is not configured yet.', 'Chưa cấu hình thanh toán trực tuyến.')}</p>}
             </div>
@@ -446,7 +443,8 @@ export default function BookingPage() {
               </strong>
             </div>)}
           </div>}
-          {!quote && !result && <p className="body-copy mt-5">
+          {busy && stage === 2 && !quote && !result && <PriceSkeleton />}
+          {!quote && !result && !(busy && stage === 2) && <p className="body-copy mt-5">
             {tr('Final rates and availability will be calculated by the server before confirmation.', 'Máy chủ sẽ tính giá cuối cùng và kiểm tra phòng trống trước khi xác nhận.')}
           </p>}
         </div>

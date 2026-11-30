@@ -1,3 +1,4 @@
+import { LoadingRegion, Skeleton } from '../components/skeleton';
 import { mergePricingRates } from '../lib/pricing-table';
 import { displayPickerValue, hotelNow, nextPickerValue } from '../lib/date-picker';
 import { useState, type ReactNode } from 'react';
@@ -163,6 +164,8 @@ function Physical() {
   }} action={<Button icon="plus" disabled={!types.data?.length} onClick={() => o.action(L('Add physical room', 'Thêm phòng vật lý'), '/admin/physical-rooms', 'POST', [field('number', 'Room number', 'Số phòng', { maxLength: 20 }), field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', choices: typeChoices(rows(types.data), o.vi) }), field('floor', 'Floor', 'Tầng', { kind: 'number', min: 0, max: 200 })])}>
     {o.t(L('Add room', 'Thêm phòng'))}
   </Button>}>
+    {(types.loading) && <LoadingRegion><Skeleton className="skeleton-field" width="180px" /></LoadingRegion>}
+    {!(types.loading) && (types.failed) && <Button variant="secondary" onClick={() => { types.reload(); }}>{o.t(L('Unable to load form options. Retry', 'Không thể tải lựa chọn biểu mẫu. Thử lại'))}</Button>}
     <DataState {...d}>
       <Card>
         <Table data={rows(d.data)} columns={[
@@ -282,7 +285,7 @@ function Pricing() {
     <div className="compact-tabs" aria-label={o.t(L('Pricing sections', 'Các mục giá'))}>
       {[['base', 'Base rates', 'Giá cơ bản'], ['special', 'Special rates', 'Giá đặc biệt'], ['plans', 'Rate plans', 'Gói giá'], ['calendar', 'Rate calendar', 'Lịch giá']].map(([key, en, vi]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{o.t(L(en, vi))}</button>)}
     </div>
-    <DataState {...d}>
+    <DataState {...d} shape={tab === 'plans' ? 'plans' : tab === 'calendar' ? 'calendar' : undefined}>
       {tab === 'base' && <>
         <Card title={o.t(L('Weekend pricing', 'Giá cuối tuần'))} action={<Act label={L('Edit settings', 'Chỉnh sửa')} onClick={editWeekend} />}>
           <div className="pricing-summary"><div><span>{o.t(L('Applicable days', 'Ngày áp dụng'))}</span><strong>{o.t(L('Saturday · Sunday', 'Thứ Bảy · Chủ nhật'))}</strong></div><div><span>{o.t(L('Surcharge / night', 'Phụ thu / đêm'))}</span><strong><Cash value={weekend.surchargeVnd} /></strong></div><div><span>{o.t(L('Status', 'Trạng thái'))}</span><strong>{o.t(weekend.enabled ? L('Enabled', 'Đang áp dụng') : L('Disabled', 'Đã tắt'))}</strong></div></div>
@@ -318,7 +321,7 @@ function Pricing() {
         <div className="pricing-calendar-toolbar"><div className="live-actions"><Button variant="secondary" onClick={() => shiftMonth(-1)}>←</Button><strong>{month.split('-').reverse().join('/')}</strong><Button variant="secondary" onClick={() => shiftMonth(1)}>→</Button></div><NativeSelect value={code} choices={typeChoices(types, o.vi)} onChange={e => setSelectedType(e.target.value)} /></div>
         <p className="pricing-note">{o.t(L('Flexible nightly price preview, not historical booking revenue.', 'Xem trước giá Linh hoạt mỗi đêm, không phải doanh thu booking lịch sử.'))}</p>
         <div className="pricing-legend">{[['BASE', 'Base', 'Cơ bản'], ['WEEKEND', 'Weekend', 'Cuối tuần'], ['SPECIAL', 'Special', 'Đặc biệt']].map(([key, en, vi]) => <span key={key} className={`pricing-cell-${key.toLowerCase()}`}>{o.t(L(en, vi))}</span>)}</div>
-        {code ? <DataState {...calendar}><div className="pricing-calendar-scroll"><div className="pricing-calendar">
+        {code ? <DataState {...calendar} shape="calendar"><div className="pricing-calendar-scroll"><div className="pricing-calendar">
           {(o.vi ? ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] : ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']).map(day => <span key={day} className="pricing-weekday">{day}</span>)}
           {Array.from({ length: firstDay }, (_, i) => <div key={`empty-${i}`} />)}
           {calendarDays.map(r => <button type="button" className={`pricing-day pricing-cell-${str(r.source).toLowerCase()}`} key={str(r.date)} onClick={() => setCalendarDetail(r)}><span>{date(r.date).slice(-2)}</span><strong><Cash value={r.flexibleVnd} /></strong></button>)}
@@ -385,9 +388,11 @@ function Reservations() {
     {o.manager && r.status === 'CONFIRMED' && <Act danger label={L('Hotel cancellation', 'Khách sạn hủy')} onClick={() => o.action(L('Cancel on behalf of hotel', 'Hủy do khách sạn'), `/admin/reservations/${pathId(r.code)}/hotel-cancel`, 'POST', [reason], undefined, L('Waive all cancellation charges; any received payment becomes refundable.', 'Miễn toàn bộ phí hủy; khoản đã thu cần được hoàn lại.'), true)} />}
     {['PENDING', 'CONFIRMED'].includes(str(r.status)) && <Act danger label={L('Cancel', 'Hủy')} onClick={() => o.action(L('Cancel reservation', 'Hủy đặt phòng'), `/admin/reservations/${pathId(r.code)}/cancel`, 'POST', [reason], undefined, L('Cancellation fees are calculated by the server. Refunds are separate.', 'Phí hủy do máy chủ tính. Hoàn tiền là giao dịch riêng.'), true)} />}
   </RowActions>;
-  return <Frame path="/reservations" reload={d.reload} action={<Button icon="plus" disabled={!types.data?.length || !plans.data?.length} onClick={create}>
+  return <Frame path="/reservations" reload={() => { d.reload(); types.reload(); plans.reload(); }} action={<Button icon="plus" disabled={!types.data?.length || !plans.data?.length} onClick={create}>
     {o.t(L('New reservation', 'Tạo đặt phòng'))}
   </Button>}>
+    {(types.loading || plans.loading) && <LoadingRegion><Skeleton className="skeleton-field" width="180px" /></LoadingRegion>}
+    {!(types.loading || plans.loading) && (types.failed || plans.failed) && <Button variant="secondary" onClick={() => { types.reload(); plans.reload(); }}>{o.t(L('Unable to load form options. Retry', 'Không thể tải lựa chọn biểu mẫu. Thử lại'))}</Button>}
     <DataState {...d}>
       <Card>
         <div className="table-toolbar">
@@ -509,8 +514,8 @@ function Payments() {
     services.reload();
   }}>
     <Card title={o.t(L('Reservation folio', 'Công nợ đặt phòng'))}>
-      <NativeSelect label={o.t(L('Reservation', 'Đặt phòng'))} value={code} choices={rows(bookings.data).map(r => ({ value: rcode(r), label: `${r.code} · ${obj(r.guest).name}` }))} onChange={e => setCode(e.target.value)} />
-      {code && <DataState {...folio}>
+      {bookings.loading ? <LoadingRegion><div className="skeleton-stack"><Skeleton width="30%" /><Skeleton className="skeleton-field" /></div></LoadingRegion> : bookings.failed ? <Button variant="secondary" onClick={bookings.reload}>{o.t(L('Unable to load reservations. Retry', 'Không thể tải đặt phòng. Thử lại'))}</Button> : <NativeSelect label={o.t(L('Reservation', 'Đặt phòng'))} value={code} choices={rows(bookings.data).map(r => ({ value: rcode(r), label: `${r.code} · ${obj(r.guest).name}` }))} onChange={e => setCode(e.target.value)} />}
+      {code && <DataState {...folio} shape="folio">
         {b && <>
           <div className="metric-grid three">
             <Metric label={o.t(L('Due', 'Phải thu'))} value={<Cash value={b.dueVnd} />} />
@@ -523,7 +528,9 @@ function Payments() {
             {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'VNPAY' && <Act label={L('Approve VNPAY refund', 'Duyệt hoàn tiền VNPAY')} onClick={() => o.action(L('Approve sandbox refund', 'Duyệt hoàn tiền Sandbox'), `${base}/vnpay-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Unknown results must be reconciled before retrying.', 'Kết quả chưa rõ cần đối soát trước khi thử lại.'))} />}
             {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'MOCK' && <Act label={L('Approve mock refund', 'Duyệt hoàn tiền giả lập')} onClick={() => o.action(L('Approve test refund', 'Duyệt hoàn tiền thử nghiệm'), `${base}/mock-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Development only. No real money is transferred.', 'Chỉ kiểm thử. Không chuyển tiền thật.'))} />}
             {o.manager && !['CANCELLED', 'NO_SHOW', 'EXPIRED', 'CHECKED_OUT'].includes(str(b.bookingStatus)) && <Act label={L('Adjust folio', 'Điều chỉnh công nợ')} onClick={() => o.action(L('Adjust folio', 'Điều chỉnh công nợ'), `${base}/adjustments`, 'POST', [{ ...amountField, min: -2000000000 }, reason], (v, id) => ({ amountVnd: Number(v.amountVnd), reason: v.reason, idempotencyKey: id }))} />}
-            {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && <Act label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', choices: rows(services.data).filter(r => r.isActive).map(r => ({ value: rcode(r), label: str(r.name) })) }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />}
+            {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && services.loading && <LoadingRegion><Skeleton className="skeleton-field" width="140px" /></LoadingRegion>}
+            {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && services.failed && <Button variant="secondary" onClick={services.reload}>{o.t(L('Unable to load services. Retry', 'Không thể tải dịch vụ. Thử lại'))}</Button>}
+            {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && !services.failed && <Act label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', choices: rows(services.data).filter(r => r.isActive).map(r => ({ value: rcode(r), label: str(r.name) })) }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />}
           </RowActions>
           <Table data={rows(b.services)} columns={[
             col('service', 'Service', 'Dịch vụ', r => str(obj(r.service).name)),

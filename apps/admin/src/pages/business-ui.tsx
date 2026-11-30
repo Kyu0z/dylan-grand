@@ -1,8 +1,9 @@
+import { Skeleton, LoadingRegion, TableSkeleton, DetailSkeleton, MetricSkeleton, CalendarSkeleton, PlanSkeleton } from '../components/skeleton';
 import { MoneyInput } from '../components/money-input';
 import { numericDraftValid } from '../lib/money-input';
 import { hotelNow, nextPickerValue, validPickerValue } from '../lib/date-picker';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Card, Empty, Modal, NativeSelect, SimpleTable, TextArea, TextInput } from '../components/ui';
+import { Children, isValidElement, Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Button, Card, Empty, Metric, Modal, NativeSelect, SimpleTable, TextArea, TextInput } from '../components/ui';
 import { ImageUpload } from '../components/image-upload';
 import { DeleteConfirmation } from '../components/delete-confirmation';
 import { useAdminAuth } from '../lib/admin-auth';
@@ -102,18 +103,15 @@ export function useData<T>(path: string | null) {
   }, [api, path, version]);
   return { ...(state.path === path ? state : { path, data: null, loading: Boolean(path), failed: false }), reload };
 }
-export function DataState({ loading, failed, reload, children }: {
+export function DataState({ loading, failed, reload, children, shape }: {
+  shape?: 'plans' | 'calendar' | 'folio';
   loading: boolean;
   failed: boolean;
   reload: () => void;
   children: ReactNode;
 }) {
   const { t } = useLocale();
-  return loading ? <Card>
-    <p role="status">
-      {t(L('Loading…', 'Đang tải…'))}
-    </p>
-  </Card> : failed ? <Card>
+  return loading ? <LoadingRegion className="skeleton-stack">{shape === 'plans' ? <PlanSkeleton /> : shape === 'calendar' ? <CalendarSkeleton /> : shape === 'folio' ? <><MetricSkeleton labels={[t(L('Due', 'Phải thu')), t(L('Net received', 'Đã thu ròng')), t(L('Balance', 'Còn phải thu'))]} /><TableSkeleton columns={[{ key: 'service', title: t(L('Service', 'Dịch vụ')) }, { key: 'quantity', title: t(L('Quantity', 'Số lượng')) }, { key: 'total', title: t(L('Total', 'Tổng')) }, { key: 'status', title: t(L('Status', 'Trạng thái')) }, { key: 'actions', title: t(L('Actions', 'Thao tác')) }]} count={3} /><TableSkeleton columns={[{ key: 'adjustment', title: t(L('Adjustment', 'Điều chỉnh')) }, { key: 'reason', title: t(L('Reason', 'Lý do')) }, { key: 'date', title: t(L('Date', 'Ngày')) }]} count={2} /></> : <DataPreview nodes={children} />}</LoadingRegion> : failed ? <Card>
     <p role="alert">
       {t(L('Unable to load data.', 'Không thể tải dữ liệu.'))}
     </p>
@@ -136,6 +134,32 @@ export function Table({ data, columns }: {
 }) {
   const { t } = useLocale();
   return <SimpleTable rows={data} columns={columns.map(c => ({ key: c.key, title: t(c.label), render: c.render }))} empty={t(L('No records.', 'Chưa có dữ liệu.'))} />;
+}
+// Reuse declared table columns and metric labels, without rendering live rows or actions.
+function DataPreview({ nodes }: { nodes: ReactNode }) {
+  const { t } = useLocale();
+  const elements = Children.toArray(nodes).filter(isValidElement);
+  if (!elements.length) return <div className="skeleton-stack"><Skeleton className="skeleton-title" width="35%" /><Skeleton /><Skeleton width="75%" /></div>;
+  return <>{elements.map((node, index) => {
+    const p = node.props as { children?: ReactNode; className?: string; title?: ReactNode; label?: ReactNode; action?: ReactNode; subtitle?: ReactNode; columns?: Col[]; icon?: string; };
+    const key = node.key ?? index;
+    if (node.type === Fragment) return <DataPreview key={key} nodes={p.children} />;
+    if (node.type === Table && p.columns) return <TableSkeleton key={key} columns={p.columns.map(c => ({ key: c.key, title: t(c.label) }))} calendar={p.columns.length > 7 && p.columns.slice(1).every(c => /^\d{4}-\d{2}-\d{2}$/.test(c.key))} />;
+    if (node.type === Card) return <Card key={key} title={p.title} subtitle={p.subtitle} action={p.action ? <Skeleton className="skeleton-field" width="110px" /> : undefined}><div className="skeleton-stack"><DataPreview nodes={p.children} /></div></Card>;
+    if (node.type === Metric) return <Metric key={key} label={p.label} icon={p.icon} value={<Skeleton className="skeleton-value" />} />;
+    if (p.className === 'live-details' || p.className === 'pricing-summary') {
+      const labels = Children.toArray(p.children).filter(isValidElement).map(child => {
+        const children = (child.props as { children?: ReactNode }).children;
+        const first = Children.toArray(children).find(isValidElement);
+        return first?.type === 'span' ? (first.props as { children?: ReactNode }).children : null;
+      });
+      return <DetailSkeleton key={key} labels={labels.length ? labels : Array.from({ length: 3 }, () => null)} />;
+    }
+    if (p.className?.includes('metric-grid')) return <div key={key} className={p.className}><DataPreview nodes={p.children} /></div>;
+    if (p.className?.includes('table-toolbar') || p.className?.includes('compact-tabs') || p.className?.includes('pricing-calendar-toolbar')) return <div key={key} className="skeleton-actions"><Skeleton className="skeleton-field" width="45%" /><Skeleton className="skeleton-field" width="25%" /></div>;
+    if (p.className?.includes('pricing-calendar')) return <CalendarSkeleton key={key} />;
+    return <div key={key} className="skeleton-stack"><Skeleton width="75%" /><Skeleton width="90%" /></div>;
+  })}</>;
 }
 export type Field = {
   key: string;

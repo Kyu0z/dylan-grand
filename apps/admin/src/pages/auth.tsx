@@ -1,3 +1,4 @@
+import { LoadingRegion, FormSkeleton } from '../components/skeleton';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Icon, IconAction } from '../components/ui';
 import { useLocale } from '../lib/locale';
@@ -230,13 +231,15 @@ export function AuthPage({ path, go }: {
         {t(L('Back to sign in', 'Quay lại đăng nhập'))}
       </Button>
     </div>;
-  else if (verified !== 'valid')
+  else if (verified === 'checking')
+    content = <div className="staff-auth-card"><LoadingRegion><FormSkeleton /></LoadingRegion></div>;
+  else if (verified === 'invalid')
     content = <div className="staff-auth-card auth-state">
       <div className="auth-form-icon">
-        <Icon name={verified === 'checking' ? 'key' : 'info'} size={24} />
+        <Icon name="info" size={24} />
       </div>
       <h1>
-        {t(verified === 'checking' ? L('Checking link…', 'Đang kiểm tra liên kết…') : L('Link invalid or unavailable', 'Liên kết không hợp lệ hoặc không khả dụng'))}
+        {t(L('Link invalid or unavailable', 'Liên kết không hợp lệ hoặc không khả dụng'))}
       </h1>
       {verified === 'invalid' && <>
         <p>

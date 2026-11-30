@@ -1,4 +1,5 @@
 'use client';
+import { ReservationSkeleton } from '@/components/skeleton';
 import { BookingPayment } from '@/components/booking-payment';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -22,6 +23,7 @@ export default function ReservationsPage() {
   const [reason, setReason] = useState('');
   const [stars, setStars] = useState(5);
   const [busy, setBusy] = useState(false);
+  const [lookingUp, setLookingUp] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const modalRef = useRef<HTMLElement>(null);
@@ -137,14 +139,17 @@ export default function ReservationsPage() {
   const lookupBooking = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const key = { code: lookup.code.trim().toUpperCase(), lookupToken: lookup.lookupToken.trim() };
-      const { data } = await apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: key, notifications: 'errors' });
-      saveGuestAccess(key);
-      setAccess(getGuestAccess());
-      setBookings(old => [data, ...old.filter(b => b.code !== data.code)]);
-      setDialog(null);
-      setSelected(data);
-      setLookup({ code: '', lookupToken: '' });
+      setLookingUp(true);
+      try {
+        const key = { code: lookup.code.trim().toUpperCase(), lookupToken: lookup.lookupToken.trim() };
+        const { data } = await apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: key, notifications: 'errors' });
+        saveGuestAccess(key);
+        setAccess(getGuestAccess());
+        setBookings(old => [data, ...old.filter(b => b.code !== data.code)]);
+        setDialog(null);
+        setSelected(data);
+        setLookup({ code: '', lookupToken: '' });
+      } finally { setLookingUp(false); }
     });
   };
   const mutate = (e: FormEvent) => {
@@ -179,9 +184,7 @@ export default function ReservationsPage() {
             {tr('Refresh', 'Tải lại')}
           </button>
         </div>
-        {loading ? <p>
-          {tr('Loading reservations…', 'Đang tải đặt phòng…')}
-        </p> : null}
+        {loading && <ReservationSkeleton />}
         {failed && <p role="alert">
           {tr('Some reservations could not be loaded. Retry or use your private lookup key.', 'Không tải được một số đặt phòng. Thử lại hoặc dùng mã tra cứu riêng.')}
         </p>}
@@ -194,7 +197,7 @@ export default function ReservationsPage() {
             {tr('BOOK A STAY', 'ĐẶT PHÒNG')}
           </Link>
         </div>}
-        {bookings.map(b => <article key={b.code} className="border border-line bg-paper p-6 mb-5">
+        {!loading && bookings.map(b => <article key={b.code} className="border border-line bg-paper p-6 mb-5">
           <div className="flex flex-wrap justify-between gap-3">
             <Eyebrow>
               {b.code}
@@ -363,9 +366,10 @@ export default function ReservationsPage() {
             />
           </label>
           <button className="btn-primary" disabled={busy}>
-            {tr('FIND BOOKING', 'TRA CỨU')}
+            {lookingUp ? tr('Finding booking…', 'Đang tra cứu…') : tr('FIND BOOKING', 'TRA CỨU')}
           </button>
         </form>
+        {lookingUp && <div className="mt-5"><ReservationSkeleton count={1} /></div>}
         {!token && <Link href="/account" className="line-link mt-6">
           {tr('Sign in to see your bookings', 'Đăng nhập để xem đặt phòng')}
         </Link>}

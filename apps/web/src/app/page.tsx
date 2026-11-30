@@ -1,4 +1,5 @@
 'use client';
+import { RoomSkeleton } from '@/components/skeleton';
 
 import { T, useI18n } from '@/components/language-provider';
 import { DateField, SelectField } from '@/components/form-controls';
@@ -194,7 +195,7 @@ export default function HomePage() {
             }
           />
           {loading ? (
-            <p className="body-copy" role="status">{t('Loading rooms…')}</p>
+            <RoomSkeleton variant="showcase" />
           ) : failed ? (
             <button type="button" className="btn-outline" onClick={reload}>{t('Unable to load rooms. Retry')}</button>
           ) : rooms.length ? (

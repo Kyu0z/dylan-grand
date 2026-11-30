@@ -1,5 +1,6 @@
 
 'use client';
+import { RoomSkeleton } from '@/components/skeleton';
 
 import { Icon } from '@/components/icons';
 import { T, useI18n } from '@/components/language-provider';
@@ -203,7 +204,7 @@ function RoomsContent() {
         </div>
 
         {loading ? (
-          <p>{t('Loading rooms…')}</p>
+          <RoomSkeleton />
         ) : failed ? (
           <button
             className="btn-outline"
@@ -373,7 +374,7 @@ export default function RoomsPage() {
     <Suspense
       fallback={
         <div className="container-site py-24">
-          <T>{'Loading rooms…'}</T>
+          <RoomSkeleton />
         </div>
       }
     >

@@ -1,4 +1,5 @@
 'use client';
+import { RoomSkeleton, Skeleton, LoadingRegion } from '@/components/skeleton';
 import { T, useI18n } from '@/components/language-provider';
 import { DateField, SelectField } from '@/components/form-controls';
 import { useEffect, useState } from 'react';
@@ -81,11 +82,11 @@ function AvailabilityContent() {
               options={[0, 1, 2, 3, 4, 5, 6].map(n => ({ value: String(n), label: String(n) }))}
               onValueChange={value => setChildren(Number(value))}
             />
-            <SelectField label={t("ROOM TYPE")}
+            {catalog.loading ? <LoadingRegion className="grid gap-2"><Skeleton className="h-3 w-28" /><Skeleton className="h-12 w-full" /></LoadingRegion> : <SelectField label={t("ROOM TYPE")}
               value={String(selected)}
               options={[{ value: '', label: 'All rooms' }, ...rooms.map((room) => ({ value: room.id, label: t(room.name) }))]}
               onValueChange={(value) => setSelected(value as RoomId | '')}
-            />
+            />}
             <div>
               <label className="field-label" htmlFor="max-price"><T>{"MAXIMUM RATE / NIGHT"}</T></label>
               <input id="max-price"
@@ -130,7 +131,7 @@ function AvailabilityContent() {
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-5">
             <div>
               <Eyebrow><T>{"OUR AVAILABILITY"}</T></Eyebrow>
-              <p className="mt-2 text-sm">{ready && !d.loading && !catalog.loading ? available.length : '—'} <T>{"options ·"}</T>{" "}{valid ? nights(checkin, checkout) : 0} <T>{"nights"}</T></p>
+              {valid && (!ready || d.loading || catalog.loading) && !d.failed && !catalog.failed ? <LoadingRegion className="mt-2"><Skeleton className="h-4 w-32" /></LoadingRegion> : <p className="mt-2 text-sm">{ready && !d.loading && !catalog.loading && !d.failed && !catalog.failed ? available.length : '—'} <T>{"options ·"}</T>{" "}{valid ? nights(checkin, checkout) : 0} <T>{"nights"}</T></p>}
             </div>
             <SelectField label={t("SORT BY")}
               value={String(sort)}
@@ -167,9 +168,9 @@ function AvailabilityContent() {
               </div>
             </div>
           </article>)}
-          {(d.loading || catalog.loading) && valid && <p className="py-6">{t("Checking availability…")}</p>}
+          {(!ready || d.loading || catalog.loading) && valid && !d.failed && !catalog.failed && <RoomSkeleton variant="availability" count={2} />}
           {(d.failed || catalog.failed) && <button className="btn-outline mt-6" onClick={() => { d.reload(); catalog.reload(); }}>{t("Unable to load availability. Retry")}</button>}
-          {valid && !d.loading && !catalog.loading && !d.failed && !catalog.failed && !available.length && <div className="py-24 text-center">
+          {ready && valid && !d.loading && !catalog.loading && !d.failed && !catalog.failed && !available.length && <div className="py-24 text-center">
             <h2 className="font-display text-5xl"><T>{"No rooms in this selection."}</T></h2>
             <p className="body-copy mt-5"><T>{"Try a different room type, price range or guest count."}</T></p>
           </div>}
@@ -179,7 +180,7 @@ function AvailabilityContent() {
   </>;
 }
 export default function AvailabilityPage() {
-  return <Suspense fallback={<div className="container-site py-24"><T>{"Preparing your stay…"}</T></div>}>
+  return <Suspense fallback={<div className="container-site py-24"><RoomSkeleton variant="availability" count={2} /></div>}>
     <AvailabilityContent />
   </Suspense>;
 }
