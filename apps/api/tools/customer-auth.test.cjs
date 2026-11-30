@@ -77,7 +77,7 @@ test('email reset is generic, customer-only, single use and invalidates previous
     const { headers, text } = decodeMime(calls[1].options.body);
     assert.match(headers, /From: Dylan Grand Hotel <sender@example.test>/);
     assert.match(headers, /To: <reset@example.test>/);
-    assert.match(decodeSubject(headers), /Đặt lại mật khẩu/);
+    assert.match(decodeSubject(headers), /Reset your password/);
     const link = text.match(/https:\/\/\S+/)[0];
     const token = new URLSearchParams(new URL(link).hash.slice(1)).get('resetToken');
     assert.ok(token);
@@ -116,7 +116,8 @@ test('reset tokens reject different passwords, wrong secret, malformed and expir
 
 function decodeMime(body) {
   const raw = Buffer.from(JSON.parse(body).raw, 'base64url').toString('utf8');
-  const [headers, encoded] = raw.split('\r\n\r\n');
+  const headers = raw.split('\r\n\r\n')[0];
+  const encoded = raw.match(/Content-Type: text\/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+)\r\n--/)[1];
   return { headers, text: Buffer.from(encoded, 'base64').toString('utf8') };
 }
 function decodeSubject(headers) {
@@ -124,7 +125,7 @@ function decodeSubject(headers) {
   return Buffer.from(encoded, 'base64').toString('utf8');
 }
 
-test('Gmail sends to different recipients and uses the correct language and link', async () => {
+test('Gmail sends to different recipients and always uses English and the correct link', async () => {
   const calls = [];
   const original = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
@@ -140,7 +141,7 @@ test('Gmail sends to different recipients and uses the correct language and link
     assert.match(calls[0].headers, /To: <first@gmail.com>/);
     assert.match(calls[1].headers, /To: <second@outlook.com>/);
     assert.match(decodeSubject(calls[0].headers), /Reset your password/);
-    assert.match(decodeSubject(calls[1].headers), /Đặt lại mật khẩu/);
+    assert.match(decodeSubject(calls[1].headers), /Reset your password/);
     assert.match(calls[0].text, /https:\/\/example.test\/account#resetToken=token-one/);
     assert.match(calls[1].text, /https:\/\/example.test\/account#resetToken=token-two/);
     await sendResetEmail(config, 'bad@example.com\r\nBcc: other@example.com', 'token', 'en');

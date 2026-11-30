@@ -224,6 +224,7 @@ model Booking {
   noShowDeadlineAt DateTime?
   lateArrivalNote String? @db.VarChar(300)
   confirmationEmailState String? @db.VarChar(24)
+  confirmationEmailClaimedAt DateTime?
   paymentOrder PaymentOrder?
   checkedInAt      DateTime?
   checkedOutAt     DateTime?
@@ -236,6 +237,7 @@ model Booking {
   @@index([roomId, checkIn, checkOut, status])
   @@index([roomTypeId, checkIn, checkOut])
   @@index([customerId])
+  @@index([confirmationEmailState, status])
 }
 
 model FolioAdjustment {
@@ -262,7 +264,10 @@ model PaymentTransaction {
   note           String?         @db.VarChar(300)
   actorId        String?         @db.VarChar(50)
   createdAt      DateTime        @default(now())
+  refundEmailState String? @db.VarChar(24)
+  refundEmailClaimedAt DateTime?
   @@index([bookingId, createdAt])
+  @@index([refundEmailState, kind])
 }
 
 model ExtraService {

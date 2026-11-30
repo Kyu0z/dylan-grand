@@ -1,3 +1,4 @@
+import { transactionEmailsEnabled } from './email-delivery';
 import { assertPromotionUnused, assertServiceUnused, promotionValues, serviceValues } from './catalog-management';
 import { createWithCode, normalizeCatalogCode, promotionCode } from './catalog-code';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
@@ -120,7 +121,7 @@ export class FinanceService {
       const due = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(current.status) ? current.cancelFeeVnd : current.totalVnd;
       if (dto.amountVnd > Math.max(0, totals.netReceived - due))
         throw new ConflictException('Refund exceeds refundable overpayment. Cancel/adjust the booking first if appropriate.');
-      await tx.paymentTransaction.create({ data: { bookingId: b.id, kind: 'REFUND', method: dto.method as 'CASH' | 'BANK_TRANSFER', amountVnd: dto.amountVnd, idempotencyKey: dto.idempotencyKey, reference: dto.reference, note: dto.note, actorId } });
+      await tx.paymentTransaction.create({ data: { bookingId: b.id, kind: 'REFUND', refundEmailState: transactionEmailsEnabled() ? 'PENDING' : null, method: dto.method as 'CASH' | 'BANK_TRANSFER', amountVnd: dto.amountVnd, idempotencyKey: dto.idempotencyKey, reference: dto.reference, note: dto.note, actorId } });
       await tx.auditLog.create({ data: { actorId, operation: 'RECORD_MANUAL_REFUND', entity: 'Booking', entityId: b.id, detail: { amountVnd: dto.amountVnd, method: dto.method } } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return this.folio(code);

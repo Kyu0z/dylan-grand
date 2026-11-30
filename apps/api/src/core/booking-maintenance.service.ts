@@ -1,9 +1,9 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
-import { snapshot } from './payment-policy';
-import { sendBookingConfirmationEmail } from './password-reset';
-import { bookingLookupToken } from './util';
 import { BookingService } from './booking.service';
+import { deliverEmail, gmailConfig, transactionEmailsEnabled, transactionRecipientAllowed } from './email-delivery';
+import { bookingEmail, refundEmail } from './transaction-email';
+
 @Injectable()
 export class BookingMaintenanceService implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
@@ -20,27 +20,47 @@ export class BookingMaintenanceService implements OnModuleInit, OnModuleDestroy 
   private async run() {
     if (this.running) return;
     this.running = true;
-    try { await this.bookings.expirePendingHolds(); await this.bookings.processNoShows(); await this.sendConfirmations(); }
-    catch { this.logger.error('Booking maintenance failed; will retry next cycle.'); }
+    try {
+      await this.bookings.expirePendingHolds();
+      await this.bookings.processNoShows();
+      if (transactionEmailsEnabled()) {
+        // A crash after submitting an email is ambiguous. Do not resend blindly.
+        const cutoff = new Date(Date.now() - 10 * 60_000);
+        await this.db.booking.updateMany({ where: { confirmationEmailState: 'PROCESSING', OR: [{ confirmationEmailClaimedAt: null }, { confirmationEmailClaimedAt: { lt: cutoff } }] }, data: { confirmationEmailState: 'REVIEW_REQUIRED' } });
+        await this.db.paymentTransaction.updateMany({ where: { kind: 'REFUND', refundEmailState: 'PROCESSING', OR: [{ refundEmailClaimedAt: null }, { refundEmailClaimedAt: { lt: cutoff } }] }, data: { refundEmailState: 'REVIEW_REQUIRED' } });
+        await this.sendConfirmations();
+        await this.sendRefunds();
+      }
+    } catch { this.logger.error('Booking maintenance failed; will retry next cycle.'); }
     finally { this.running = false; }
   }
   private async sendConfirmations() {
-    const recipient = process.env.PAYMENT_TEST_EMAIL_RECIPIENT?.trim().toLowerCase();
-    if (!recipient) return;
-    const rows = await this.db.booking.findMany({ where: { confirmationEmailState: 'PENDING', status: 'CONFIRMED' }, include: { guest: true, paymentOrder: true }, take: 20 });
-    for (const b of rows) {
-      const state = await this.db.booking.updateMany({ where: { id: b.id, confirmationEmailState: 'PENDING', status: 'CONFIRMED' }, data: { confirmationEmailState: 'PROCESSING' } });
-      if (!state.count) continue;
-      if (b.guest.email.toLowerCase() !== recipient || !b.paymentOrder) {
-        await this.db.booking.update({ where: { id: b.id }, data: { confirmationEmailState: 'SKIPPED' } }); continue;
-      }
-      const vi = snapshot(b.paymentPolicySnapshot)?.locale === 'vi';
-      const key = bookingLookupToken(b.code, b.clientRequestId);
-      const text = vi ? `Đặt phòng thử nghiệm ${b.code} đã xác nhận.\nĐã trả: ${b.paymentOrder.amountVnd} VND. Còn lại khi nhận phòng: ${b.totalVnd - b.paymentOrder.amountVnd} VND.\nMã tra cứu riêng: ${key}. Không chia sẻ mã.\nXem điều kiện trong Chính sách đặt phòng.` : `Test reservation ${b.code} confirmed.\nPaid: ${b.paymentOrder.amountVnd} VND. Due at check-in: ${b.totalVnd - b.paymentOrder.amountVnd} VND.\nPrivate lookup key: ${key}. Do not share it.\nSee the Booking Policy for your conditions.`;
-      let result = 'SENT';
-      try { await sendBookingConfirmationEmail(b.guest.email, vi ? '[TEST] Xác nhận đặt phòng Dylan Grand' : '[TEST] Dylan Grand reservation confirmation', text); }
-      catch { result = 'REVIEW_REQUIRED'; }
-      await this.db.booking.update({ where: { id: b.id }, data: { confirmationEmailState: result } });
+    const rows = await this.db.booking.findMany({ where: { confirmationEmailState: 'PENDING' }, select: { id: true }, orderBy: { createdAt: 'asc' }, take: 20 });
+    for (const row of rows) {
+      const claim = await this.db.booking.updateMany({ where: { id: row.id, confirmationEmailState: 'PENDING' }, data: { confirmationEmailState: 'PROCESSING', confirmationEmailClaimedAt: new Date() } });
+      if (!claim.count) continue;
+      let result = 'REVIEW_REQUIRED';
+      try {
+        const b = await this.db.booking.findUniqueOrThrow({ where: { id: row.id }, include: { guest: true, paymentOrder: true, roomType: true, payments: true, adjustments: true, services: { include: { service: true } } } });
+        if (b.status !== 'CONFIRMED' || (b.paymentOrder && b.paymentOrder.status !== 'SUCCEEDED') || !transactionRecipientAllowed(b.guest.email)) result = 'SKIPPED';
+        else result = await deliverEmail(gmailConfig(), b.guest.email, bookingEmail(b)) ? 'SENT' : 'REVIEW_REQUIRED';
+      } catch { this.logger.warn(`Booking confirmation email needs review: ${row.id}`); }
+      await this.db.booking.updateMany({ where: { id: row.id, confirmationEmailState: 'PROCESSING' }, data: { confirmationEmailState: result, confirmationEmailClaimedAt: null } });
+    }
+  }
+  private async sendRefunds() {
+    const rows = await this.db.paymentTransaction.findMany({ where: { kind: 'REFUND', refundEmailState: 'PENDING' }, select: { id: true }, orderBy: { createdAt: 'asc' }, take: 20 });
+    for (const row of rows) {
+      const claim = await this.db.paymentTransaction.updateMany({ where: { id: row.id, kind: 'REFUND', refundEmailState: 'PENDING' }, data: { refundEmailState: 'PROCESSING', refundEmailClaimedAt: new Date() } });
+      if (!claim.count) continue;
+      let result = 'REVIEW_REQUIRED';
+      try {
+        const refund = await this.db.paymentTransaction.findUniqueOrThrow({ where: { id: row.id }, include: { booking: { include: { guest: true, paymentOrder: true, payments: true } } } });
+        const b = refund.booking;
+        if (!transactionRecipientAllowed(b.guest.email)) result = 'SKIPPED';
+        else result = await deliverEmail(gmailConfig(), b.guest.email, refundEmail(b, refund)) ? 'SENT' : 'REVIEW_REQUIRED';
+      } catch { this.logger.warn(`Refund email needs review: ${row.id}`); }
+      await this.db.paymentTransaction.updateMany({ where: { id: row.id, refundEmailState: 'PROCESSING' }, data: { refundEmailState: result, refundEmailClaimedAt: null } });
     }
   }
 }

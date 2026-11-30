@@ -1,3 +1,4 @@
+import { transactionEmailsEnabled } from './email-delivery';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -91,7 +92,7 @@ export class OnlinePaymentService {
       const timely = b.status === 'PENDING' && !!b.holdExpiresAt && b.holdExpiresAt > new Date() && current.expiresAt > new Date();
       await tx.paymentTransaction.create({ data: { bookingId: b.id, kind: 'PAYMENT', method: provider, amountVnd, idempotencyKey: key, reference: transactionRef, note: timely ? 'Verified online payment' : 'Late payment; reconciliation required' } });
       await tx.paymentOrder.update({ where: { id }, data: { transactionRef, status: timely ? 'SUCCEEDED' : 'REVIEW_REQUIRED' } });
-      if (timely) await tx.booking.update({ where: { id: b.id }, data: { status: 'CONFIRMED', holdExpiresAt: null, confirmationEmailState: process.env.PAYMENT_TEST_EMAIL_RECIPIENT ? 'PENDING' : null } });
+      if (timely) await tx.booking.update({ where: { id: b.id }, data: { status: 'CONFIRMED', holdExpiresAt: null, confirmationEmailState: transactionEmailsEnabled() ? 'PENDING' : null } });
       await tx.auditLog.create({ data: { operation: timely ? 'ONLINE_PAYMENT_CONFIRMED' : 'ONLINE_PAYMENT_LATE', entity: 'Booking', entityId: b.id, detail: { orderId: id, provider, transactionRef, amountVnd } } });
       return false;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -145,7 +146,7 @@ export class OnlinePaymentService {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${reserved.order.bookingId}`}))`;
       const status = success ? 'SUCCEEDED' : 'REVIEW_REQUIRED';
       const changed = await tx.onlineRefundRequest.updateMany({ where: { id: reserved.request.id, status: 'PROCESSING' }, data: { status, providerRef: typeof response.vnp_TransactionNo === 'string' ? response.vnp_TransactionNo.slice(0, 100) : undefined } });
-      if (changed.count && success) await tx.paymentTransaction.create({ data: { bookingId: reserved.order.bookingId, kind: 'REFUND', method: 'VNPAY', amountVnd, idempotencyKey: `refund-${reserved.request.id}`, reference: String(response.vnp_TransactionNo), actorId, note: 'Verified VNPAY sandbox refund' } });
+      if (changed.count && success) await tx.paymentTransaction.create({ data: { bookingId: reserved.order.bookingId, kind: 'REFUND', refundEmailState: transactionEmailsEnabled() ? 'PENDING' : null, method: 'VNPAY', amountVnd, idempotencyKey: `refund-${reserved.request.id}`, reference: String(response.vnp_TransactionNo), actorId, note: 'Verified VNPAY sandbox refund' } });
       await tx.auditLog.create({ data: { actorId, operation: `VNPAY_REFUND_${status}`, entity: 'Booking', entityId: reserved.order.bookingId, detail: { requestId: reserved.request.id, amountVnd } } });
       return { status, id: reserved.request.id };
     });
@@ -167,7 +168,7 @@ export class OnlinePaymentService {
       const mockNet = b.payments.filter(p => p.method === 'MOCK').reduce((n, p) => n + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
       const due = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(b.status) ? b.cancelFeeVnd : b.totalVnd;
       if (amountVnd <= 0 || amountVnd > Math.min(mockNet, net - due)) throw new ConflictException('Refund exceeds refundable balance.');
-      await tx.paymentTransaction.create({ data: { bookingId: b.id, kind: 'REFUND', method: 'MOCK', amountVnd, idempotencyKey: key, actorId, note: 'Approved development refund' } });
+      await tx.paymentTransaction.create({ data: { bookingId: b.id, kind: 'REFUND', refundEmailState: transactionEmailsEnabled() ? 'PENDING' : null, method: 'MOCK', amountVnd, idempotencyKey: key, actorId, note: 'Approved development refund' } });
       await tx.auditLog.create({ data: { actorId, operation: 'MOCK_REFUND', entity: 'Booking', entityId: b.id, detail: { amountVnd } } });
       return { status: 'REFUNDED' };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

@@ -1,3 +1,4 @@
+import { transactionEmailsEnabled } from './email-delivery';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -124,6 +125,7 @@ export class BookingService {
             customerId, checkIn: dates[0], checkOut: day(dto.checkOut), adults: dto.adults, children: dto.children ?? 0,
             ratePlan: plan, specialRequests: dto.specialRequests, status: guarantee === 'HOLD' ? 'PENDING' : 'CONFIRMED',
             holdExpiresAt: guarantee === 'HOLD' ? expiresAt : null,
+            confirmationEmailState: guarantee !== 'HOLD' && transactionEmailsEnabled() ? 'PENDING' : null,
             paymentPolicySnapshot: policy, termsAcceptedAt: new Date(), noShowDeadlineAt: noShowDeadline(new Date(policy.checkInAt), new Date(policy.checkOutAt)),
             ...(config ? { paymentOrder: { create: { provider: config.provider, environment: config.environment, merchant: config.merchant, channel: dto.paymentChannel!, amountVnd: policy.payNowVnd, expiresAt } } } : {}),
             roomTotalVnd: quotation.totalVnd, discountVnd, extraTotalVnd: extras.total, totalVnd,
@@ -195,7 +197,7 @@ export class BookingService {
       if (current.paymentOrder) throw new ConflictException('Online bookings must be confirmed by verified payment.');
       const paid = current.payments.reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
       if (paid < (snapshot(current.paymentPolicySnapshot)?.requiredDepositVnd ?? 0)) throw new ConflictException('Required prepayment has not been received.');
-      const result = await tx.booking.updateMany({ where: { id: b.id, status: 'PENDING', holdExpiresAt: { gt: new Date() } }, data: { status: 'CONFIRMED', holdExpiresAt: null } });
+      const result = await tx.booking.updateMany({ where: { id: b.id, status: 'PENDING', holdExpiresAt: { gt: new Date() } }, data: { status: 'CONFIRMED', holdExpiresAt: null, confirmationEmailState: transactionEmailsEnabled() ? 'PENDING' : null } });
       if (!result.count) throw new ConflictException('Pending hold expired or booking not eligible for confirmation.');
       await tx.auditLog.create({ data: { actorId, operation: 'CONFIRM_BOOKING', entity: 'Booking', entityId: b.id } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
