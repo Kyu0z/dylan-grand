@@ -24,7 +24,7 @@ function expand(node) {
 test('room skeleton mirrors requested number of cards and uses no interactive controls', () => {
   const nodes = expand(s.RoomSkeleton({ variant: 'availability', count: 2 }));
   assert.equal(nodes.filter(n => n.type === 'article').length, 2);
-  assert.ok(nodes.some(n => n.props.className?.includes('md:grid-cols-[43%_57%]')));
+  assert.ok(nodes.some(n => n.props.className?.includes('md:grid-cols-[minmax(0,43fr)_minmax(0,57fr)]')));
   assert.ok(!nodes.some(n => ['button','input','a'].includes(n.type)));
 });
 test('editorial booking services omit image placeholders unlike experiences cards', () => {

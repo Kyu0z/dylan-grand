@@ -178,7 +178,7 @@ export default function BookingPage() {
   const updateGuest = (key: keyof typeof guest, value: string) => setGuest(old => ({ ...old, [key]: value }));
   return <>
     <PageIntro crumb={tr('YOUR RESERVATION', 'ĐẶT PHÒNG')} title={t('Make yourself')} italic={t('at home.')} description={tr('Arrange your stay with confidence.', 'Sắp xếp kỳ nghỉ của bạn.')} />
-    <section className="container-site pb-24 grid gap-10 lg:grid-cols-[1fr_370px]">
+    <section className="container-site pb-24 grid gap-10 lg:grid-cols-[minmax(0,1fr)_370px]">
       <div>
         {result ? <div className="border border-line bg-paper p-8 py-16 text-center">
           <Eyebrow>

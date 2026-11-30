@@ -174,7 +174,7 @@ export default function ReservationsPage() {
       italic={tr('with us.', 'của bạn.')}
       description={tr('View and manage your confirmed and past stays.', 'Xem và quản lý các kỳ nghỉ hiện tại và trước đây.')}
     />
-    <section className="container-site pb-24 grid gap-8 lg:grid-cols-[1fr_320px]">
+    <section className="container-site pb-24 grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div>
         <div className="flex justify-between items-center mb-6">
           <h2 className="font-display text-4xl">

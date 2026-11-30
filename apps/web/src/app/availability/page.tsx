@@ -54,7 +54,7 @@ function AvailabilityContent() {
       description={t("Tell us when you'd like to stay. Explore spaces that fit your plans.")}
     />
     <section className="container-site pb-24">
-      <div className="grid gap-10 lg:grid-cols-[315px_1fr]">
+      <div className="grid gap-10 lg:grid-cols-[315px_minmax(0,1fr)]">
         <aside className="self-start border border-line bg-paper p-6 lg:sticky lg:top-32">
           <Eyebrow><T>{"REFINE YOUR STAY"}</T></Eyebrow>
           <h2 className="font-display mt-3 text-4xl"><T>{"The perfect fit."}</T></h2>
@@ -144,7 +144,7 @@ function AvailabilityContent() {
           </p>}
           {!valid && <p className="mt-6 bg-surface-alt p-4 text-sm"><T>{"Check-out must be later than check-in, and check-in cannot be in the past."}</T></p>}
           {valid && !catalog.failed && !d.failed && available.map(room => <article key={room.id}
-            className="my-7 grid overflow-hidden border border-line bg-paper md:grid-cols-[43%_57%]"
+            className="my-7 grid overflow-hidden border border-line bg-paper md:grid-cols-[minmax(0,43fr)_minmax(0,57fr)]"
           >
             <Photo src={room.images[0]} alt={`${t(room.name)} guest bedroom`} className="min-h-[280px]" />
             <div className="flex flex-col p-7">

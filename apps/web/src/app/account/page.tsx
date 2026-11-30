@@ -175,8 +175,8 @@ export default function AccountPage() {
       italic={t("personal stay.")}
       description={t("A space for your preferences, the rooms you love and the little details that make a stay yours.")}
     />
-    <section className="container-site grid gap-10 pb-25 lg:grid-cols-[44%_56%]">
-      <Photo src={accountHero.src} srcSet={accountHero.srcSet} sizes="(min-width: 1024px) 44vw, 100vw" alt={locale === 'vi' ? 'Lối vào biệt thự phong cách châu Âu' : 'Elegant European-style mansion entrance'} priority fixedPanel className="min-h-[420px] lg:min-h-[740px]" />
+    <section className="container-site grid gap-10 pb-25 lg:grid-cols-[minmax(0,44fr)_minmax(0,56fr)]">
+      <Photo src={accountHero.src} srcSet={accountHero.srcSet} sizes="(min-width: 1856px) 722px, (min-width: 1024px) 44vw, 100vw" alt={locale === 'vi' ? 'Lối vào biệt thự phong cách châu Âu' : 'Elegant European-style mansion entrance'} priority fixedPanel className="min-h-[420px] lg:min-h-[740px]" />
       <div className="account-panel min-w-0 border border-line bg-paper p-7 md:p-12">
         {checkingSession ? (
           <FormSkeleton fields={signed ? 4 : mode === 'register' ? 3 : mode === 'forgot' ? 1 : 2} />
@@ -280,15 +280,16 @@ export default function AccountPage() {
           </div>
           :
           <>
-            <div className="flex flex-wrap justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <Eyebrow><T>{"YOUR PRIVATE PROFILE"}</T></Eyebrow>
               <button disabled={pending} onClick={() => {
                 signOutCustomer();
                 setSigned(false);
                 notify('success', 'Signed out.');
               }}
-                className="line-link"
-              ><T>{"SIGN OUT ↗"}</T></button>
+                type="button"
+                className="line-link account-signout"
+              ><T>{"Sign out"}</T><Icon name="log-out" size={16} className="shrink-0" /></button>
             </div>
             <h2 className="display mt-6 text-6xl"><T>{"Hello,"}</T>{" "}<em>{name.split(' ')[0] || t('guest')}.</em></h2>
             <p className="body-copy mt-5"><T>{"A few thoughtful details can make every stay more personal."}</T></p>

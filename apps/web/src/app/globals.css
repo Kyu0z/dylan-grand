@@ -563,8 +563,8 @@ body,
   margin: 0 0 1.15rem;
   font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  text-transform: none;
 }
 
 .site-footer-links {
@@ -842,11 +842,13 @@ body,
   font-weight: 600;
 }
 
-/* Rebalance the desktop header without changing other container-site layouts. */
+/* One desktop content axis for header, page sections, and footer.
+   Preserve the 88px content inset at 1496px, then cap the readable width
+   at 1680px (1856px including gutters) for QHD, ultrawide and 4K. */
 @media (min-width: 1280px) {
-  .site-header-row {
-    max-width: 1600px;
-    padding-inline: clamp(36px, 4vw, 72px);
+  .container-site {
+    max-width: 1856px;
+    padding-inline: clamp(52px, calc(16.667vw - 161.33px), 88px);
   }
 
   .site-header-utilities {
@@ -1065,12 +1067,6 @@ html[lang='vi'] .hero-title {
   line-height: 1.2;
 }
 
-@media (min-width: 1700px) {
-  .container-site {
-    max-width: 1640px;
-  }
-}
-
 /* Homepage room carousel: one-card steps, with edge buffers for seamless wrapping. */
 .room-showcase {
   --room-gap: 2rem;
@@ -1279,6 +1275,26 @@ html[lang='vi'] .hero-title {
 .reservation-modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 clamp(16px, 4vw, 28px) 24px; }
 .reservation-modal-body strong { overflow-wrap: anywhere; }
 @media (max-width: 360px) { .site-header-row { padding-inline: 12px; } }
+
+/* Use the same vector sign-out icon on desktop and iOS. Keep touch targets
+   usable and prevent the short label/icon pair from splitting on mobile. */
+.account-signout {
+  flex-shrink: 0;
+  align-self: flex-start;
+  min-height: 44px;
+  gap: 0.65rem;
+  white-space: nowrap;
+  font-family: inherit;
+}
+
+.account-signout:hover {
+  gap: 0.65rem;
+}
+
+.account-signout svg {
+  flex: none;
+  color: currentColor;
+}
 
 /* Loading placeholders inherit the current surface palette, not a fixed theme. */
 .dgh-skeleton {

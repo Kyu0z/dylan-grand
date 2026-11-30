@@ -13,6 +13,13 @@ const links = [
   ['/availability', 'AVAILABILITY'],
   ['/experiences', 'EXPERIENCES']
 ];
+// Footer labels use sentence case independently of the uppercase header.
+const footerLinks = [
+  ['/', 'The hotel'],
+  ['/rooms', 'Rooms & suites'],
+  ['/availability', 'Availability'],
+  ['/experiences', 'Experiences'],
+];
 // Public contact details retained from the approved footer. The live Hotel
 // Information configuration takes precedence whenever a field is populated.
 const footerContactDefaults = {
@@ -273,7 +280,7 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
               </Link>
             )}
           </div>
-          <Link href="/availability" className="btn-primary hidden whitespace-nowrap lg:inline-flex"><T>{"BOOK A STAY ↗"}</T></Link>
+          <Link href="/availability" className="btn-primary hidden whitespace-nowrap lg:inline-flex"><T>{"BOOK A STAY"}</T><Icon name="arrow-up-right" size={14} className="shrink-0" /></Link>
           <button ref={mobileButtonRef} type="button" onClick={() => setMenu(!menu)}
             aria-expanded={menu}
             aria-label={t("Toggle navigation")}
@@ -309,13 +316,13 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
             <p className="site-footer-tagline"><T>{"An intimate escape in southern England. Quietly extraordinary, effortlessly yours."}</T></p>
           </div>
           <div className="site-footer-column">
-            <h3 className="site-footer-heading"><T>{"EXPLORE"}</T></h3>
+            <h3 className="site-footer-heading"><T>{"Explore"}</T></h3>
             <div className="site-footer-links">
-              {links.map(([href, label]) => <Link href={href} key={href}>{t(label)}</Link>)}
+              {footerLinks.map(([href, label]) => <Link href={href} key={href}>{t(label)}</Link>)}
             </div>
           </div>
           <div className="site-footer-column">
-            <h3 className="site-footer-heading"><T>{"YOUR STAY"}</T></h3>
+            <h3 className="site-footer-heading"><T>{"Your stay"}</T></h3>
             <div className="site-footer-links">
               <Link href="/booking"><T>{"Your reservation"}</T></Link>
               <Link href="/reservations"><T>{"Manage a booking"}</T></Link>
@@ -323,7 +330,7 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
             </div>
           </div>
           <div className="site-footer-column">
-            <h3 className="site-footer-heading"><T>{"THE LOCATION"}</T></h3>
+            <h3 className="site-footer-heading"><T>{"The location"}</T></h3>
             <div className="site-footer-links site-footer-contact">
               <address className="site-footer-address">{footerContact.address}</address>
               <a href={`mailto:${footerContact.email}`}>{footerContact.email}</a>
