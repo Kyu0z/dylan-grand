@@ -450,7 +450,19 @@ export function DateField({ label, placeholder, className = '', value, onChange,
     {label && <label className="form-label" htmlFor={controlId}>{label}</label>}
     <div className="popover-control">
       <input type="hidden" name={name} value={current} disabled={disabled} />
-      <button ref={buttonRef} id={controlId} type="button" disabled={disabled} aria-label={ariaLabel ?? (label ? undefined : title)} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined} aria-required={required} className={`field-control control-button ${className} ${open ? 'is-open' : ''}`.trim()} aria-label={typeof label === 'string' ? label : undefined} aria-expanded={open} aria-haspopup="listbox" onClick={toggle}>
+      <button
+        ref={buttonRef}
+        id={controlId}
+        type="button"
+        disabled={disabled}
+        aria-label={ariaLabel ?? (label ? undefined : title)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        aria-required={required}
+        className={`field-control control-button ${className} ${open ? 'is-open' : ''}`.trim()}
+        onClick={toggle}
+      >
         <span className={`control-text ${current ? '' : 'placeholder'}`}>{displayPickerValue(current, withTime) || fieldPlaceholder(language, withTime ? 'datetime-local' : 'date', label, placeholder)}</span>
         <Icon name="calendar" size={16} className="control-icon" />
       </button>

@@ -1,9 +1,9 @@
 'use client';
 
 import { useI18n } from '@/components/language-provider';
-import type { RatePolicy } from '@/lib/live-data';
+import type { PaymentPolicy, RatePolicy } from '@/lib/live-data';
 
-export function RatePolicyDetails({ policy }: { policy: RatePolicy }) {
+export function RatePolicyDetails({ policy, paymentPolicy }: { policy: RatePolicy; paymentPolicy?: PaymentPolicy }) {
   const { locale } = useI18n();
   const tr = (en: string, vi: string) => (locale === 'vi' ? vi : en);
   const fee = (rule: string) => {
@@ -14,6 +14,8 @@ export function RatePolicyDetails({ policy }: { policy: RatePolicy }) {
   };
   const rows = [
     [tr('Room discount', 'Giảm giá phòng'), policy.discountPercent > 0 ? `${policy.discountPercent}%` : tr('No discount', 'Không giảm giá')],
+    [tr('Prepayment', 'Trả trước'), policy.code === 'FLEXIBLE' ? tr('First-night deposit or full payment', 'Cọc đêm đầu hoặc thanh toán toàn bộ') : tr('Full payment', 'Thanh toán toàn bộ')],
+    [tr('Balance due', 'Thu số dư'), policy.code !== 'FLEXIBLE' ? tr('Not applicable', 'Không áp dụng') : paymentPolicy && paymentPolicy.balanceDue !== 'CHECK_OUT' ? tr('At check-in', 'Khi nhận phòng') : tr('At check-out', 'Khi trả phòng')],
     [tr('Free cancellation', 'Hủy miễn phí'), policy.freeCancellationHours === null
       ? tr('Not available', 'Không áp dụng')
       : tr(`At least ${policy.freeCancellationHours} hours before check-in`, `Trước giờ nhận phòng ít nhất ${policy.freeCancellationHours} giờ`)],

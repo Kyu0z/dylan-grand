@@ -315,7 +315,7 @@ function Pricing() {
       </>}
       {tab === 'plans' && <div className="pricing-plan-grid">{rows(d.data?.plans).map(r => <Card key={rcode(r)} title={o.t(L(r.code === 'FLEXIBLE' ? 'Flexible' : 'Non-refundable', r.code === 'FLEXIBLE' ? 'Linh hoạt' : 'Không hoàn tiền'))}>
         <div className="pricing-plan-discount">{num(r.discountPercent)}%</div><p className="pricing-note">{o.t(L('Room rate discount', 'Giảm giá phòng'))}</p>
-        <div className="pricing-policy-list"><div><span>{o.t(L('Prepayment', 'Trả trước'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('First night or full', 'Cọc đêm đầu hoặc toàn bộ') : L('Full payment', 'Thanh toán toàn bộ'))}</strong></div><div><span>{o.t(L('Balance due', 'Thu số dư'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('At check-in', 'Khi nhận phòng') : L('Not applicable', 'Không áp dụng'))}</strong></div><div><span>{o.t(L('Arrival deadline', 'Hạn đến'))}</span><strong>{o.t(L('24 hours without contact', '24 giờ nếu không liên hệ'))}</strong></div><div><span>{o.t(L('Late arrival with notice', 'Báo trước đến muộn'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('Paid room nights', 'Theo số đêm đã thanh toán') : L('Until original check-out', 'Đến giờ trả phòng đã đặt'))}</strong></div><div><span>{o.t(L('Free cancellation', 'Miễn phí hủy'))}</span><strong>{r.freeCancellationHours == null ? o.t(L('Not available', 'Không áp dụng')) : `${r.freeCancellationHours} ${o.t(L('hours before check-in', 'giờ trước nhận phòng'))}`}</strong></div><div><span>{o.t(L('Late cancellation', 'Hủy muộn'))}</span><strong>{feeLabel(r.lateFee)}</strong></div><div><span>{o.t(L('No-show fee', 'Phí không đến'))}</span><strong>{feeLabel(r.noShowFee)}</strong></div><div><span>{o.t(L('Status', 'Trạng thái'))}</span><strong>{o.t(r.active ? L('Active', 'Hoạt động') : L('Inactive', 'Đã tắt'))}</strong></div></div>
+        <div className="pricing-policy-list"><div><span>{o.t(L('Prepayment', 'Trả trước'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('First night or full', 'Cọc đêm đầu hoặc toàn bộ') : L('Full payment', 'Thanh toán toàn bộ'))}</strong></div><div><span>{o.t(L('Balance due', 'Thu số dư'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('At check-out', 'Khi trả phòng') : L('Not applicable', 'Không áp dụng'))}</strong></div><div><span>{o.t(L('Arrival deadline', 'Hạn đến'))}</span><strong>{o.t(L('24 hours without contact', '24 giờ nếu không liên hệ'))}</strong></div><div><span>{o.t(L('Late arrival with notice', 'Báo trước đến muộn'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('Paid room nights', 'Theo số đêm đã thanh toán') : L('Until original check-out', 'Đến giờ trả phòng đã đặt'))}</strong></div><div><span>{o.t(L('Free cancellation', 'Miễn phí hủy'))}</span><strong>{r.freeCancellationHours == null ? o.t(L('Not available', 'Không áp dụng')) : `${r.freeCancellationHours} ${o.t(L('hours before check-in', 'giờ trước nhận phòng'))}`}</strong></div><div><span>{o.t(L('Late cancellation', 'Hủy muộn'))}</span><strong>{feeLabel(r.lateFee)}</strong></div><div><span>{o.t(L('No-show fee', 'Phí không đến'))}</span><strong>{feeLabel(r.noShowFee)}</strong></div><div><span>{o.t(L('Status', 'Trạng thái'))}</span><strong>{o.t(r.active ? L('Active', 'Hoạt động') : L('Inactive', 'Đã tắt'))}</strong></div></div>
       </Card>)}</div>}
       {tab === 'calendar' && <Card title={o.t(L('Rate calendar', 'Lịch giá'))}>
         <div className="pricing-calendar-toolbar"><div className="live-actions"><Button variant="secondary" onClick={() => shiftMonth(-1)}>←</Button><strong>{month.split('-').reverse().join('/')}</strong><Button variant="secondary" onClick={() => shiftMonth(1)}>→</Button></div><NativeSelect value={code} choices={typeChoices(types, o.vi)} onChange={e => setSelectedType(e.target.value)} /></div>
@@ -413,6 +413,10 @@ function Reservations() {
               {c.render?.(obj(selected.data)) ?? str(selected.data?.[c.key])}
             </strong>
           </div>)}
+          {Boolean(selected.data?.paymentPolicySnapshot) && <div>
+            <span>{o.t(L('Balance due', 'Thu số dư'))}</span>
+            <strong>{o.t(obj(selected.data?.paymentPolicySnapshot).balanceDue === 'CHECK_OUT' ? L('At check-out', 'Khi trả phòng') : L('At check-in', 'Khi nhận phòng'))}</strong>
+          </div>}
           <div>
             <span>
               {o.t(L('Special requests', 'Yêu cầu đặc biệt'))}
@@ -439,15 +443,45 @@ function FrontDesk() {
     const earliest = hotelNow(new Date(Math.max(Date.now() + 60_000, Number.isFinite(start) ? start : 0)));
     const lateArrivalAvailable = !latest || earliest <= latest;
     const needsReview = (r.expectedArrivalAt && Date.parse(str(r.expectedArrivalAt)) <= Date.now()) || (r.lateArrivalNote && !r.expectedArrivalAt);
+    const policy = obj(r.paymentPolicySnapshot);
+    const checkoutBalance = policy.balanceDue === 'CHECK_OUT';
+    const requiredAtArrival = r.checkInRequiredVnd != null ? num(r.checkInRequiredVnd) : r.paymentPolicySnapshot ? num(r.totalVnd) : 0;
+    const arrivalShortfall = Math.max(0, requiredAtArrival - num(r.paidVnd));
+    const arrivalChoices = [
+      { value: 'CONTACT', label: L('Arrival time not confirmed', 'Chưa thống nhất giờ đến') },
+      ...(lateArrivalAvailable ? [{ value: 'AGREED', label: L('Agreed late arrival', 'Đã thống nhất giờ đến muộn') }] : []),
+    ];
+    const arrivalFields = [
+      field('arrivalMode', 'Arrival status', 'Tình trạng giờ đến', { kind: 'select', initial: 'CONTACT', choices: arrivalChoices }),
+      field('expectedArrivalAt', 'Expected arrival (UTC+7)', 'Dự kiến đến (UTC+7)', { kind: 'datetime-local', minDate: earliest, maxDate: latest, visibleWhen: { key: 'arrivalMode', value: 'AGREED' } }),
+      field('contactMethod', 'Contact method', 'Hình thức liên hệ', { kind: 'select', choices: [{ value: 'PHONE', label: L('Phone', 'Điện thoại') }, { value: 'EMAIL', label: L('Email', 'Email') }, { value: 'OTHER', label: L('Other', 'Khác') }], initial: 'PHONE' }),
+      reason,
+    ];
     return <RowActions>
       <Act label={L('Assign / transfer', 'Gán / chuyển phòng')} onClick={() => o.action(L('Assign physical room', 'Gán phòng vật lý'), `${base}/assign-room`, 'POST', [field('roomNumber', 'Inspected room number', 'Số phòng đã kiểm tra', { initial: str(obj(r.room).number) }), reason])} />
       {r.status === 'CONFIRMED' ? <>
-        {r.paymentPolicySnapshot && num(r.balanceVnd) > 0 && <span>{o.t(L('Collect balance before arrival', 'Thu số dư trước nhận phòng'))}: <Cash value={r.balanceVnd} /></span>}
-        {date(r.checkIn) <= today() && (!Number.isFinite(start) || start <= Date.now()) && (!Number.isFinite(limit) || Date.now() < limit) && (!r.paymentPolicySnapshot || num(r.balanceVnd) <= 0) && <Act label={L('Check in', 'Nhận phòng')} onClick={() => o.action(L('Check in guest', 'Nhận phòng cho khách'), `${base}/check-in`, 'POST', [], undefined, L('Verify the guest identity and inspected room before confirming.', 'Kiểm tra danh tính khách và phòng đã kiểm tra trước khi xác nhận.'))} />}
-        {needsReview ? <span>{o.t(L('Arrival contact requires staff review', 'Lễ tân cần kiểm tra thông tin giờ đến'))}</span> : null}
+        {arrivalShortfall > 0 && <span className="arrival-review-note">{o.t(checkoutBalance ? L('Collect required deposit before check-in', 'Thu đủ cọc trước nhận phòng') : L('Collect balance before arrival', 'Thu số dư trước nhận phòng'))}: <Cash value={arrivalShortfall} /></span>}
+        {checkoutBalance && num(r.balanceVnd) > 0 && <span>{o.t(L('Balance due at check-out', 'Số dư phải thu khi trả phòng'))}: <Cash value={r.balanceVnd} /></span>}
+        {date(r.checkIn) <= today() && (!Number.isFinite(start) || start <= Date.now()) && (!Number.isFinite(limit) || Date.now() < limit) && (!r.paymentPolicySnapshot || arrivalShortfall === 0) && <Act label={L('Check in', 'Nhận phòng')} onClick={() => o.action(L('Check in guest', 'Nhận phòng cho khách'), `${base}/check-in`, 'POST', [], undefined, L('Verify the guest identity and inspected room before confirming.', 'Kiểm tra danh tính khách và phòng đã kiểm tra trước khi xác nhận.'))} />}
+        {needsReview ? <span className="arrival-review-note">{o.t(L('Arrival review required', 'Cần kiểm tra giờ đến'))}</span> : null}
         {!lateArrivalAvailable && <span>{o.t(L('Arrival coverage ended; review or collect additional payment.', 'Đã hết hạn giữ phòng; kiểm tra hoặc thu bổ sung.'))}</span>}
-        <Act label={L('Record contact', 'Ghi nhận liên hệ')} onClick={() => o.action(L('Record arrival contact', 'Ghi nhận liên hệ về giờ đến'), `${base}/late-arrival`, 'POST', [field('contactMethod', 'Contact method', 'Hình thức liên hệ', { kind: 'select', choices: [{ value: 'PHONE', label: L('Phone', 'Điện thoại') }, { value: 'EMAIL', label: L('Email', 'Email') }, { value: 'OTHER', label: L('Other', 'Khác') }], initial: 'PHONE' }), reason], undefined, L('Use when arrival time is not agreed or payment is pending. This records contact without extending the agreed arrival time.', 'Dùng khi chưa thống nhất giờ đến hoặc đang chờ thu thêm tiền. Chỉ ghi nhận liên hệ, không gia hạn giờ đến đã hẹn.'))} />
-        {lateArrivalAvailable && <Act label={L('Late arrival', 'Đến muộn')} onClick={() => o.action(L('Expected arrival (hotel time)', 'Giờ đến dự kiến (giờ khách sạn)'), `${base}/late-arrival`, 'POST', [field('expectedArrivalAt', 'Expected arrival (UTC+7)', 'Dự kiến đến (UTC+7)', { kind: 'datetime-local', minDate: earliest, maxDate: latest }), field('contactMethod', 'Contact method', 'Hình thức liên hệ', { kind: 'select', choices: [{ value: 'PHONE', label: L('Phone', 'Điện thoại') }, { value: 'EMAIL', label: L('Email', 'Email') }, { value: 'OTHER', label: L('Other', 'Khác') }], initial: 'PHONE' }), reason], undefined, L(`Record contact and agreed arrival. Latest selectable time: ${latest ? displayPickerValue(latest, true) : 'before check-out'}. Further room nights require payment. Review missed arrivals manually.`, `Ghi nhận liên hệ và giờ đến thỏa thuận. Giờ muộn nhất: ${latest ? displayPickerValue(latest, true) : 'trước giờ trả phòng'}. Cần thu bổ sung để giữ thêm đêm. Kiểm tra thủ công nếu khách lỡ hẹn.`))} />}
+        <Act label={L('Arrival update', 'Cập nhật giờ đến')} onClick={() => o.open({
+          title: L('Arrival update', 'Cập nhật giờ đến'),
+          fields: arrivalFields,
+          detail: L(
+            `Record contact without changing any previously agreed arrival, or agree a new arrival time. Latest selectable time: ${latest ? displayPickerValue(latest, true) : 'before check-out'}. Additional paid nights may extend coverage. Missed arrivals require staff review.`,
+            `Ghi nhận liên hệ mà không thay đổi giờ đến đã hẹn, hoặc thống nhất giờ đến mới. Giờ muộn nhất: ${latest ? displayPickerValue(latest, true) : 'trước giờ trả phòng'}. Thu thêm tiền để gia hạn giữ phòng nếu cần. Lễ tân phải kiểm tra khi khách lỡ hẹn.`,
+          ),
+          confirmLabel: L('Save arrival update', 'Lưu cập nhật giờ đến'),
+          run: v => o.api(`${base}/late-arrival`, {
+            method: 'POST',
+            body: {
+              contactMethod: v.contactMethod,
+              reason: v.reason,
+              ...(v.arrivalMode === 'AGREED' ? { expectedArrivalAt: new Date(`${v.expectedArrivalAt}+07:00`).toISOString() } : {}),
+            },
+          }),
+        })} />
         {(r.noShowDeadlineAt ? Date.parse(str(r.noShowDeadlineAt)) <= Date.now() : date(r.checkIn) < today()) && (!r.expectedArrivalAt || Date.parse(str(r.expectedArrivalAt)) <= Date.now()) && <Act danger label={L('No-show', 'Không đến')} onClick={() => o.action(L('Record no-show', 'Ghi nhận không đến'), `${base}/no-show`, 'POST', [reason], undefined, L('Only after the cutoff. Fees and inventory release are handled by the server.', 'Chỉ sau hạn đến. Máy chủ tính phí và giải phóng phòng.'), true)} />}
       </> : <Act label={L('Check out', 'Trả phòng')} onClick={() => o.action(L('Check out guest', 'Trả phòng cho khách'), `${base}/check-out`, 'POST', [], undefined, L('Settle the folio and all service orders first.', 'Hoàn tất công nợ và tất cả yêu cầu dịch vụ trước.'))} />}
       {(r.status === 'CHECKED_IN' || !r.paymentPolicySnapshot) && <Act label={L('Extend stay', 'Gia hạn')} onClick={() => o.action(L('Extend stay', 'Gia hạn lưu trú'), `${base}/extend`, 'POST', [field('checkOut', 'New check-out', 'Ngày trả phòng mới', { kind: 'date', initial: plusDays(date(r.checkOut), 1) })])} />}

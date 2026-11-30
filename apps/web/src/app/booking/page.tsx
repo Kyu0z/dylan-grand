@@ -345,7 +345,7 @@ export default function BookingPage() {
               </span>
               <div className="border-t border-line pt-4">
                 <h3 className="font-display text-2xl mb-3">{tr('Rate conditions', 'Điều kiện gói giá')}</h3>
-                <RatePolicyDetails policy={quote.ratePolicy} />
+                <RatePolicyDetails policy={quote.ratePolicy} paymentPolicy={quote.paymentPolicy} />
                 {quote.paymentPolicy.cancellationDeadlineAt && Date.parse(quote.paymentPolicy.cancellationDeadlineAt) < Date.now() && (<p className="mt-3 text-sm text-muted" role="note">{tr('The free cancellation window has already passed for your selected dates.', 'Kỳ lưu trú đã chọn đã qua thời hạn hủy miễn phí.')}</p>)}
               </div>
               <section className="min-w-0 border-t border-line pt-4" aria-labelledby="nightly-rate-heading">
@@ -381,7 +381,7 @@ export default function BookingPage() {
               {rate === 'FLEXIBLE' && quote.paymentPolicy.requiredDepositVnd > 0 && quote.paymentPolicy.requiredDepositVnd < quote.totalVnd && <label className="flex flex-wrap items-center gap-3 border border-line p-4"><input type="radio" name="paymentChoice" checked={paymentChoice === 'DEPOSIT'} onChange={() => setPaymentChoice('DEPOSIT')} />{tr('First-night deposit', 'Cọc đêm đầu')} <strong className="ml-auto">{money(quote.paymentPolicy.requiredDepositVnd)}</strong></label>}
               <label className="flex flex-wrap items-center gap-3 border border-line p-4"><input type="radio" name="paymentChoice" checked={paymentChoice === 'FULL'} onChange={() => setPaymentChoice('FULL')} />{tr('Pay in full', 'Thanh toán toàn bộ')} <strong className="ml-auto">{money(quote.totalVnd)}</strong></label>
               <p>{tr('Pay now', 'Thanh toán ngay')}: <strong>{money(paymentChoice === 'FULL' ? quote.totalVnd : quote.paymentPolicy.requiredDepositVnd)}</strong></p>
-              <p>{tr('Due at check-in', 'Còn lại khi nhận phòng')}: {money(paymentChoice === 'FULL' ? 0 : quote.totalVnd - quote.paymentPolicy.requiredDepositVnd)}</p>
+              <p>{quote.paymentPolicy.balanceDue === 'CHECK_OUT' ? tr('Due at check-out', 'Còn lại khi trả phòng') : tr('Due at check-in', 'Còn lại khi nhận phòng')}: {money(paymentChoice === 'FULL' ? 0 : quote.totalVnd - quote.paymentPolicy.requiredDepositVnd)}</p>
               <fieldset className="grid gap-2"><legend className="field-label">{tr('Payment method', 'Phương thức thanh toán')}</legend>
                 {availablePaymentOptions.map(({ id, en, vi }) => <label key={id} className="flex items-center gap-3 border border-line p-4"><input type="radio" name="paymentChannel" checked={paymentChannel === id} onChange={() => setPaymentChannel(id)} />{tr(en, vi)}</label>)}
               </fieldset>

@@ -49,7 +49,7 @@ const { BookingService } = load('core/booking.service.ts', {
   '@nestjs/common': nest, './pagination': lib,
   '../generated/prisma/client': { Prisma: prisma },
   './util': { hotelToday: () => '2026-11-30' },
-  './payment-policy': { lateArrivalLimit: () => null },
+  './payment-policy': load('core/payment-policy.ts'),
 });
 const booking = (id, status = 'CONFIRMED') => ({ id, status, code: `DGH-${id}`, lookupTokenHash: 'secret', payloadHash: 'secret', clientRequestId: 'secret', totalVnd: 100, cancelFeeVnd: 0, payments: [{ kind: 'PAYMENT', amountVnd: 30 }], checkIn: new Date('2026-11-30'), checkOut: new Date('2026-12-02') });
 test('reservation pagination preserves filter precedence, parameterized search, page order and token redaction', async () => {

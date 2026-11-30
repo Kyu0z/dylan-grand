@@ -206,6 +206,7 @@ export type Field = {
   maxDate?: string;
   max?: number;
   maxLength?: number;
+  visibleWhen?: { key: string; value: string };
   choices?: {
     value: string;
     label: Localized | string;
@@ -256,6 +257,7 @@ function ActionDialog({ action, onClose, onDone }: {
   const { t } = useLocale();
   const { notify, api } = useAdminAuth();
   const [values, setValues] = useState<Values>(() => Object.fromEntries(action.fields.map(f => [f.key, f.initial ?? (f.kind === 'check' ? false : '')])));
+  const visibleFields = action.fields.filter(f => !f.visibleWhen || values[f.visibleWhen.key] === f.visibleWhen.value);
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
   const lock = useRef(false);
@@ -265,7 +267,7 @@ function ActionDialog({ action, onClose, onDone }: {
     e.preventDefault();
     if (lock.current)
       return;
-    for (const f of action.fields) {
+    for (const f of visibleFields) {
       const v = values[f.key];
       if (f.required !== false && (f.kind === 'check' ? v !== true : !String(v).trim())) {
         notify(t(L('Please complete all required fields.', 'Vui lòng điền đầy đủ trường bắt buộc.')), true);
@@ -384,9 +386,9 @@ function ActionDialog({ action, onClose, onDone }: {
   };
   const pairs: Record<string, string> = { startDate: 'endDate', checkIn: 'checkOut', startsAt: 'endsAt' };
   const renderedFields: ReactNode[] = [];
-  for (let i = 0; i < action.fields.length; i++) {
-    const f = action.fields[i];
-    const next = action.fields[i + 1];
+  for (let i = 0; i < visibleFields.length; i++) {
+    const f = visibleFields[i];
+    const next = visibleFields[i + 1];
     if (next && pairs[f.key] === next.key && f.kind === next.kind && (f.kind === 'date' || f.kind === 'datetime-local')) {
       renderedFields.push(<div key={f.key} className="picker-pair"><div className="picker-pair-grid">{renderField(f)}{renderField(next, action.inclusiveEnd && f.key === 'startDate' ? str(values[f.key]) : nextPickerValue(str(values[f.key]), f.kind === 'datetime-local'))}</div></div>);
       i++;

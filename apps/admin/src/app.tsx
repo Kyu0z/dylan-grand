@@ -75,6 +75,23 @@ function Dashboard() {
     </div>}
   </div>;
 }
+function RouteError({ status, onBack }: { status: 403 | 404; onBack: () => void }) {
+  const { t } = useLocale();
+  const denied = status === 403;
+  return (
+    <section className="route-error-state" aria-labelledby="route-error-title">
+      <div className="route-error-panel">
+        <span className="route-error-brand">Dylan Grand Hotel</span>
+        <div className="route-error-icon"><Icon name={denied ? 'shield' : 'search'} size={30} /></div>
+        <div className="route-error-code" aria-hidden="true">{status}</div>
+        <h1 id="route-error-title">{t(denied ? L('Access denied', 'Không có quyền truy cập') : L('Page not found', 'Không tìm thấy trang'))}</h1>
+        <p>{t(denied ? L('Your role does not have permission to view this page.', 'Vai trò của bạn không có quyền xem trang này.') : L('The requested page does not exist.', 'Trang bạn yêu cầu không tồn tại.'))}</p>
+        <Button icon="left" onClick={onBack}>{t(L('Back to overview', 'Về tổng quan'))}</Button>
+      </div>
+    </section>
+  );
+}
+
 function Router() {
   const { path, go } = useAdminPath();
   const { t } = useLocale();
@@ -111,26 +128,17 @@ function Router() {
   const legacyDialog = path === '/profile' ? 'profile' : path === '/profile/security' ? 'password' : undefined;
   const actual = path === '/' || path === '/login' || legacyDialog ? '/dashboard' : path;
   const entry = nav.find(x => x.path === actual);
+  const routeError = !entry ? 404 : !canAccess(user.role, actual) ? 403 : undefined;
   let content;
-  if (!entry)
-    content = <Card title={t(L('404 — Page not found', '404 — Không tìm thấy trang'))}>
-      <p>{t(L('The requested page does not exist.', 'Trang bạn yêu cầu không tồn tại.'))}</p>
-      <Button onClick={() => go('/dashboard', true)}>{t(L('Back to overview', 'Về tổng quan'))}</Button>
-    </Card>;
-  else if (!canAccess(user.role, actual))
-    content = <Card title={t(L('403 — Access denied', '403 — Không có quyền truy cập'))}>
-      <p>{t(L('Your role does not have permission to view this page.', 'Vai trò của bạn không có quyền xem trang này.'))}</p>
-      <Button onClick={() => go('/dashboard')}>
-        {t(L('Back to overview', 'Về tổng quan'))}
-      </Button>
-    </Card>;
+  if (routeError)
+    content = <RouteError status={routeError} onBack={() => go('/dashboard', true)} />;
   else if (actual === '/dashboard')
     content = <Dashboard />;
   else if (actual === '/staff')
     content = <StaffPage />;
   else
     content = <BusinessPage key={actual} path={actual} />;
-  return <AdminShell path={actual} go={go} legacyDialog={legacyDialog}>
+  return <AdminShell path={actual} go={go} legacyDialog={legacyDialog} routeError={routeError}>
     {content}
   </AdminShell>;
 }

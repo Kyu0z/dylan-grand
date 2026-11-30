@@ -27,7 +27,7 @@ const mutationMessages: [
     [/^POST \/api\/v1\/admin\/front-desk\/reservations\/[^/]+\/check-in$/, 'Check-in completed successfully.'],
     [/^POST \/api\/v1\/admin\/front-desk\/reservations\/[^/]+\/check-out$/, 'Check-out completed successfully.'],
     [/^POST \/api\/v1\/admin\/front-desk\/reservations\/[^/]+\/no-show$/, 'No-show recorded successfully.'],
-    [/^POST \/api\/v1\/admin\/front-desk\/reservations\/[^/]+\/late-arrival$/, 'Late arrival recorded successfully.'],
+    [/^POST \/api\/v1\/admin\/front-desk\/reservations\/[^/]+\/late-arrival$/, 'Arrival update saved successfully.'],
     [/^POST \/api\/v1\/admin\/front-desk\/reservations\/[^/]+\/extend$/, 'Stay extended successfully.'],
     [/^POST \/api\/v1\/admin\/staff$/, 'Staff account created successfully.'],
     [/^PATCH \/api\/v1\/admin\/staff\/[^/]+\/active$/, 'Staff account status updated successfully.'],

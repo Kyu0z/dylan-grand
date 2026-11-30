@@ -1,4 +1,4 @@
-export const POLICY_VERSION = '1.1';
+export const POLICY_VERSION = '1.2';
 // Keep VNPAYQR readable for orders created before the channel was retired.
 export type PaymentChannel = 'VNPAYQR' | 'VNBANK' | 'INTCARD';
 export const BOOKABLE_PAYMENT_CHANNELS = ['VNBANK', 'INTCARD'] as const;
@@ -14,7 +14,7 @@ export type PaymentPolicySnapshot = {
   cancellationDeadlineAt: string | null;
   checkInAt: string;
   checkOutAt: string;
-  balanceDue: 'CHECK_IN';
+  balanceDue: 'CHECK_IN' | 'CHECK_OUT';
   roomNightCumulativeVnd?: number[];
 };
 export function netFirstNight(lines: { amountVnd: number }[], discount: number) {
@@ -39,12 +39,21 @@ export function paymentPolicy(input: { lines: { amountVnd: number }[]; discount:
     version: POLICY_VERSION, locale: input.locale ?? 'en', firstNightAmountVnd: first, requiredDepositVnd: deposit, roomNightCumulativeVnd: cumulative,
     payNowVnd: input.choice === 'FULL' ? input.total : deposit,
     cancellationDeadlineAt: input.freeHours === null ? null : new Date(checkIn.valueOf() - input.freeHours * 3600_000).toISOString(),
-    checkInAt: checkIn.toISOString(), checkOutAt: hotelInstant(input.checkOut, input.checkOutTime).toISOString(), balanceDue: 'CHECK_IN'
+    checkInAt: checkIn.toISOString(), checkOutAt: hotelInstant(input.checkOut, input.checkOutTime).toISOString(), balanceDue: input.rate === 'NON_REFUNDABLE' ? 'CHECK_IN' : 'CHECK_OUT'
   };
 }
 export function snapshot(value: unknown): PaymentPolicySnapshot | null {
-  if (!value || typeof value !== 'object' || !('version' in value) || (value.version !== POLICY_VERSION && value.version !== '1.0')) return null;
+  if (!value || typeof value !== 'object' || !('version' in value) || !['1.0', '1.1', POLICY_VERSION].includes(String(value.version))) return null;
   return value as PaymentPolicySnapshot;
+}
+
+// Preserve accepted terms: legacy snapshots require full settlement at arrival.
+// New Flexible bookings require only the agreed deposit at arrival.
+export function checkInRequiredVnd(policy: PaymentPolicySnapshot | null, totalVnd: number): number {
+  if (!policy) return 0;
+  return policy.balanceDue === 'CHECK_OUT'
+    ? Math.min(totalVnd, policy.requiredDepositVnd)
+    : totalVnd;
 }
 
 // Allocate room-only discount cumulatively so each threshold includes all earlier nights.

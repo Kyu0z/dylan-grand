@@ -257,6 +257,7 @@ export default function ReservationsPage() {
                 </div>
                 {selected.paymentPolicy && <div className="grid gap-2 border-t border-line py-4 text-sm">
                   <p>{tr('First-night room price', 'Giá phòng đêm đầu')}: {money(selected.paymentPolicy.firstNightAmountVnd)}</p>
+                  {['PENDING', 'CONFIRMED', 'CHECKED_IN'].includes(selected.status) && selected.balanceVnd > 0 && <p>{selected.status === 'CHECKED_IN' || selected.paymentPolicy.balanceDue === 'CHECK_OUT' ? tr('Balance due at check-out', 'Số dư phải trả khi trả phòng') : tr('Balance due at check-in', 'Số dư phải trả khi nhận phòng')}: {money(selected.balanceVnd)}</p>}
                   <p>{tr('Free cancellation until', 'Hạn hủy miễn phí')}: {selected.paymentPolicy.cancellationDeadlineAt ? new Date(selected.paymentPolicy.cancellationDeadlineAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : tr('Not available', 'Không áp dụng')}</p>
                   {selected.paymentPolicy.version === '1.0' && <p>{tr('Your original arrival conditions remain applicable. Contact reception to agree arrival before the original check-out.', 'Điều kiện đến đã chấp nhận ban đầu vẫn áp dụng. Liên hệ lễ tân để thỏa thuận giờ đến trước giờ trả phòng ban đầu.')}</p>}
                   {selected.arrivalContactRecorded && !selected.expectedArrivalAt && <p>{tr('Reception has recorded your contact. Please agree an arrival time.', 'Lễ tân đã ghi nhận liên hệ. Vui lòng thống nhất giờ đến.')}</p>}

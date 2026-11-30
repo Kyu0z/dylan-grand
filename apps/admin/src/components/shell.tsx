@@ -33,11 +33,12 @@ export function useAdminPath() {
   }, [path]);
   return { path, go };
 }
-export function AdminShell({ path, go, children, legacyDialog }: {
+export function AdminShell({ path, go, children, legacyDialog, routeError }: {
   path: string;
   go: (url: string) => void;
   children: ReactNode;
   legacyDialog?: AccountDialogKind;
+  routeError?: 403 | 404;
 }) {
   const { t, language, setLanguage, theme, setTheme } = useLocale();
   const { user, logout } = useAdminAuth();
@@ -93,7 +94,7 @@ export function AdminShell({ path, go, children, legacyDialog }: {
   };
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState('');
-  const active = nav.find(x => x.path === path) ?? nav[0];
+  const active = routeError ? undefined : nav.find(x => x.path === path) ?? nav[0];
   const filtered = nav.filter(x => user && canAccess(user.role, x.path) && t(x.label).toLowerCase().includes(query.toLowerCase()));
   return <div className={`admin-layout ${collapsed ? 'sidebar-collapsed' : ''}`}>
     <aside className="sidebar" aria-label="Admin navigation">
@@ -126,14 +127,14 @@ export function AdminShell({ path, go, children, legacyDialog }: {
               title={t(entry.label)}
               type="button"
               key={entry.id}
-              className={`nav-link ${active.id === entry.id ? 'active' : ''}`}
+              className={`nav-link ${active?.id === entry.id ? 'active' : ''}`}
               onClick={() => go(entry.path)}
             >
               <Icon name={icons[entry.id]} size={18} />
               <span className="nav-label">
                 {t(entry.label)}
               </span>
-              {active.id === entry.id && <span className="nav-active-bar" />}
+              {active?.id === entry.id && <span className="nav-active-bar" />}
             </button>)}
           </div>;
         })}
@@ -177,7 +178,7 @@ export function AdminShell({ path, go, children, legacyDialog }: {
         </div>}
       </div>
     </aside>
-    <div className="workspace">
+    <div className={`workspace${routeError ? ' workspace-route-error' : ''}`}>
       <header className="topbar">
         <div className="topbar-left">
           <div className="breadcrumb">
@@ -186,7 +187,7 @@ export function AdminShell({ path, go, children, legacyDialog }: {
             </span>
             <Icon name="chevron" size={14} />
             <strong>
-              {t(active.label)}
+              {routeError === 403 ? t(L('Access denied', 'Không có quyền truy cập')) : routeError === 404 ? t(L('Page not found', 'Không tìm thấy trang')) : t(active?.label ?? nav[0].label)}
             </strong>
           </div>
         </div>

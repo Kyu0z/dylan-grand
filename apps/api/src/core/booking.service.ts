@@ -9,7 +9,7 @@ import { bookingLookupToken, day, hotelToday, isSerializationFailure, isUnique, 
 
 import { bookedPolicy, feeAmount, policyFingerprint } from './pricing-rules';
 import { gatewayConfig } from './payment-gateway';
-import { paymentPolicy, snapshot, noShowDeadline, hotelInstant, POLICY_VERSION, lateArrivalLimit, effectiveNoShowDeadline, isBookablePaymentChannel } from './payment-policy';
+import { paymentPolicy, snapshot, noShowDeadline, hotelInstant, POLICY_VERSION, lateArrivalLimit, effectiveNoShowDeadline, isBookablePaymentChannel, checkInRequiredVnd } from './payment-policy';
 const ACTIVE = ['CONFIRMED', 'CHECKED_IN'] as const;
 const bookingInclude = { paymentOrder: { select: { id: true, provider: true, channel: true, status: true, amountVnd: true, expiresAt: true } }, guest: true, room: { select: { number: true, cleaningStatus: true } }, roomType: { select: { code: true, nameEn: true, nameVi: true } }, payments: true, services: true, review: { select: { id: true } } } as const;
 
@@ -24,14 +24,14 @@ export class BookingService {
     return this.safeBooking(b);
   }
 
-  private safeBooking<T extends { lookupTokenHash: string; payloadHash: string; clientRequestId: string; }>(b: T): Omit<T, 'lookupTokenHash' | 'payloadHash' | 'clientRequestId'> & { paidVnd: number; balanceVnd: number; lateArrivalLimitAt: Date | null } {
+  private safeBooking<T extends { lookupTokenHash: string; payloadHash: string; clientRequestId: string; }>(b: T): Omit<T, 'lookupTokenHash' | 'payloadHash' | 'clientRequestId'> & { paidVnd: number; balanceVnd: number; lateArrivalLimitAt: Date | null; checkInRequiredVnd: number } {
     const { lookupTokenHash: _lookupTokenHash, payloadHash: _payloadHash, clientRequestId: _clientRequestId, ...safe } = b;
     const record = safe as typeof safe & { totalVnd?: number; cancelFeeVnd?: number; status?: string; payments?: { kind: string; amountVnd: number }[] };
     const paidVnd = (record.payments ?? []).reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
     const dueVnd = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(record.status ?? '') ? record.cancelFeeVnd ?? 0 : record.totalVnd ?? 0;
     const arrival = record as typeof record & { ratePlan: string; paymentPolicySnapshot: unknown; checkIn: Date; checkOut: Date };
     const lateArrivalLimitAt = arrival.status === 'CONFIRMED' ? lateArrivalLimit({ ...arrival, totalVnd: arrival.totalVnd ?? 0, paidVnd }) : null;
-    return { ...safe, paidVnd, balanceVnd: dueVnd - paidVnd, lateArrivalLimitAt };
+    return { ...safe, paidVnd, balanceVnd: dueVnd - paidVnd, lateArrivalLimitAt, checkInRequiredVnd: checkInRequiredVnd(snapshot(arrival.paymentPolicySnapshot), record.totalVnd ?? 0) };
   }
 
   async list(status?: string) {
@@ -313,7 +313,11 @@ export class BookingService {
       if (payment && new Date(payment.checkInAt) > new Date()) throw new ConflictException('Check-in time has not arrived.');
       const paidVnd = current.payments.reduce((sum, item) => sum + (item.kind === 'PAYMENT' ? item.amountVnd : -item.amountVnd), 0);
       if ((current.expectedArrivalAt || current.lateArrivalNote) && lateArrivalLimit({ ...current, paidVnd }) <= new Date()) throw new ConflictException('Late-arrival payment coverage has expired. Review the reservation.');
-      if (payment && paidVnd < current.totalVnd) throw new ConflictException('Collect the outstanding balance before check-in.');
+      if (payment && paidVnd < checkInRequiredVnd(payment, current.totalVnd)) {
+        throw new ConflictException(payment.balanceDue === 'CHECK_OUT'
+          ? 'Collect the required deposit before check-in.'
+          : 'Collect the outstanding balance before check-in.');
+      }
       const occupied = await tx.booking.count({ where: { roomId: current.roomId, status: 'CHECKED_IN', id: { not: current.id } } });
       if (occupied) throw new ConflictException('Room is still occupied.');
       if (current.room.cleaningStatus !== 'INSPECTED' || !current.room.sellable) throw new ConflictException('Room not inspected or not sellable.');

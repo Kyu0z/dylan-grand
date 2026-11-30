@@ -51,7 +51,7 @@ export function bookingEmail(b: ConfirmedBooking): EmailContent {
   return {
     subject: `Your reservation is confirmed · ${b.code}`, kicker: 'RESERVATION CONFIRMED', title: 'Your stay awaits.', greeting: `Dear ${b.guest.name},`,
     body: 'Thank you for choosing Dylan Grand Hotel. Your reservation is confirmed. We look forward to welcoming you.', footer: 'Reservations · Dylan Grand Hotel',
-    amount: { label: status, value: money(Math.max(0, paid)), rows: [['Net payments received', money(paid)], ['Total reservation', money(b.totalVnd)], ['Balance due at check-in', money(balance)], ['Payment method', paymentMethods.join(', ') || 'Not yet paid']] },
+    amount: { label: status, value: money(Math.max(0, paid)), rows: [['Net payments received', money(paid)], ['Total reservation', money(b.totalVnd)], [policy?.balanceDue === 'CHECK_OUT' ? 'Balance due at check-out' : 'Balance due at check-in', money(balance)], ['Payment method', paymentMethods.join(', ') || 'Not yet paid']] },
     sections: [
       { title: 'Your reservation', rows: [['Booking reference', b.code], ['Status', 'Confirmed'], ['Guest', b.guest.name], ['Email', b.guest.email], ...(b.guest.phone ? [['Phone', b.guest.phone] as const] : []), ['Room', b.roomType.nameEn], ['Rooms', '1'], ['Guests', `${b.adults} adult(s), ${b.children} child(ren)`], ['Nights', String(Math.round((b.checkOut.valueOf() - b.checkIn.valueOf()) / 86400000))], ['Check-in', policy ? hotelDate(policy.checkInAt) : date(b.checkIn)], ['Check-out', policy ? hotelDate(policy.checkOutAt) : date(b.checkOut)], ['Rate plan', b.ratePlan === 'FLEXIBLE' ? 'Flexible' : 'Non-refundable']] },
       { title: 'Price breakdown', rows: priceRows },

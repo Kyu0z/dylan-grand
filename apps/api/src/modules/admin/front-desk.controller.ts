@@ -23,7 +23,7 @@ export class AdminFrontDeskController {
   checkOut(@Param('code') code: string, @Req() req: { user: { id: string } }) { return this.bookings.checkOut(code, req.user.id); }
   @Post('reservations/:code/no-show') @ApiOperation({ summary: '[DB] Mark no-show after the arrival deadline and any recorded late arrival' })
   noShow(@Param('code') code: string, @Body() dto: NoShowDto, @Req() req: { user: { id: string } }) { return this.bookings.noShow(code, dto, req.user.id); }
-  @Post('reservations/:code/late-arrival') @ApiOperation({ summary: '[DB] Record agreed late arrival within paid room-night coverage; no automatic no-show after contact' })
+  @Post('reservations/:code/late-arrival') @ApiOperation({ summary: '[DB] Record arrival contact or agreed late arrival within paid room-night coverage; staff review after contact' })
   late(@Param('code') code: string, @Body() dto: LateArrivalDto, @Req() req: { user: { id: string } }) { return this.bookings.noteLateArrival(code, dto, req.user.id); }
   @Post('reservations/:code/extend') @ApiOperation({ summary: '[DB] Extend stay with room availability check and new nightly charges' })
   extend(@Param('code') code: string, @Body() dto: ExtendStayDto, @Req() req: { user: { id: string } }) { return this.bookings.extend(code, dto, req.user.id); }
