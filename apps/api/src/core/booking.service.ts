@@ -1,3 +1,4 @@
+import { paginate, type PageRequest } from './pagination';
 import { transactionEmailsEnabled } from './email-delivery';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
@@ -38,6 +39,34 @@ export class BookingService {
     await this.expirePendingHolds();
     const rows = await this.db.booking.findMany({ where: status ? { status: status as never } : {}, include: bookingInclude, orderBy: { createdAt: 'desc' } });
     return rows.map((b) => this.safeBooking(b));
+  }
+
+  async pagedList(request: PageRequest, status = '', search = '', payment = '') {
+    if (status && !['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(status)) throw new BadRequestException('Invalid booking status filter.');
+    if (payment && !['REFUND_PENDING', 'UNPAID', 'PAID', 'PARTIALLY_PAID'].includes(payment)) throw new BadRequestException('Invalid payment status filter.');
+    await this.expirePendingHolds();
+    // Apply the same net-paid / balance precedence as safeBooking and the Admin status badge.
+    // The CTE is parameterized; search uses literal substring semantics rather than LIKE wildcards.
+    const base = Prisma.sql`WITH matching AS (
+      SELECT b.id, b."createdAt",
+        CASE WHEN b.status::text IN ('CANCELLED','NO_SHOW','EXPIRED') THEN b."cancelFeeVnd" ELSE b."totalVnd" END AS due,
+        COALESCE((SELECT SUM(CASE WHEN p.kind::text = 'PAYMENT' THEN p."amountVnd" ELSE -p."amountVnd" END) FROM "PaymentTransaction" p WHERE p."bookingId" = b.id), 0) AS paid
+      FROM "Booking" b JOIN "Guest" g ON g.id = b."guestId"
+      WHERE (${status} = '' OR b.status::text = ${status})
+        AND strpos(lower(b.code || ' ' || g.name || ' ' || g.email), lower(${search})) > 0
+    ), filtered AS (
+      SELECT id, "createdAt" FROM matching
+      WHERE (${payment} = '' OR CASE WHEN due - paid < 0 THEN 'REFUND_PENDING' WHEN paid <= 0 THEN 'UNPAID' WHEN due - paid <= 0 THEN 'PAID' ELSE 'PARTIALLY_PAID' END = ${payment})
+    )`;
+    return this.db.$transaction(async tx => paginate(request,
+      async () => Number((await tx.$queryRaw<{ total: bigint }[]>(Prisma.sql`${base} SELECT count(*) AS total FROM filtered`))[0]?.total ?? 0),
+      async (skip, take) => {
+        const ids = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`${base} SELECT id FROM filtered ORDER BY "createdAt" DESC, id DESC LIMIT ${take} OFFSET ${skip}`);
+        const records = await tx.booking.findMany({ where: { id: { in: ids.map(row => row.id) } }, include: bookingInclude });
+        const byId = new Map(records.map(record => [record.id, record]));
+        return ids.flatMap(({ id }) => { const record = byId.get(id); return record ? [this.safeBooking(record)] : []; });
+      }
+    ), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async customerList(userId: string) {
@@ -404,6 +433,27 @@ export class BookingService {
       inHouse: rows.filter((b) => b.status === 'CHECKED_IN'),
       departures: rows.filter((b) => b.status === 'CHECKED_IN' && b.checkOut.toISOString().slice(0, 10) <= today),
     };
+  }
+
+  async pagedFrontDesk(request: PageRequest, tab: string) {
+    await this.expirePendingHolds();
+    const today = hotelToday();
+    const date = new Date(`${today}T00:00:00.000Z`);
+    const filters: Record<string, Prisma.BookingWhereInput> = {
+      arrivals: { status: 'CONFIRMED', checkIn: { lte: date } },
+      upcoming: { status: 'CONFIRMED', checkIn: { gt: date } },
+      inHouse: { status: 'CHECKED_IN' },
+      departures: { status: 'CHECKED_IN', checkOut: { lte: date } },
+    };
+    if (!Object.prototype.hasOwnProperty.call(filters, tab)) throw new BadRequestException('Invalid front desk tab.');
+    return this.db.$transaction(async tx => {
+      const counts = Object.fromEntries(await Promise.all(Object.entries(filters).map(async ([key, where]) => [key, await tx.booking.count({ where })] as const)));
+      const page = await paginate(request, async () => counts[tab], async (skip, take) => {
+        const records = await tx.booking.findMany({ where: filters[tab], include: bookingInclude, orderBy: [{ checkIn: 'asc' }, { id: 'asc' }], skip, take });
+        return records.map(b => this.safeBooking(b));
+      });
+      return { ...page, counts, date: today };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   private async releasePending(tx: Prisma.TransactionClient, id: string, promoCode: string | null, status: 'EXPIRED' | 'CANCELLED') {

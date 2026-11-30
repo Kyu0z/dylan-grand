@@ -1,3 +1,4 @@
+import { pageMeta, type PageControl, type PageResult } from '../lib/pagination';
 import { Skeleton, LoadingRegion, TableSkeleton, DetailSkeleton, MetricSkeleton, CalendarSkeleton, PlanSkeleton } from '../components/skeleton';
 import { MoneyInput } from '../components/money-input';
 import { numericDraftValid } from '../lib/money-input';
@@ -103,6 +104,36 @@ export function useData<T>(path: string | null) {
   }, [api, path, version]);
   return { ...(state.path === path ? state : { path, data: null, loading: Boolean(path), failed: false }), reload };
 }
+// Keep server page state outside DataState so loading, refresh, and mutations do not reset it.
+export function useDebouncedText(value: string, delay = 250) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+export function usePagedData(path: string | null, filters: Record<string, string> = {}) {
+  const filterKey = new URLSearchParams(filters).toString();
+  const [selection, setSelection] = useState({ page: 1, pageSize: 5, filterKey });
+  const page = selection.filterKey === filterKey ? selection.page : 1;
+  const params = new URLSearchParams(filterKey);
+  params.set('page', String(page));
+  params.set('pageSize', String(selection.pageSize));
+  const d = useData<PageResult<Row> & { counts?: Record<string, number> }>(path ? `${path}?${params}` : null);
+  const meta = d.data?.pagination ?? pageMeta(0, 1, selection.pageSize);
+  useEffect(() => {
+    if (selection.filterKey !== filterKey || (d.data && page !== meta.page)) {
+      setSelection(previous => ({ ...previous, page: d.data ? meta.page : 1, filterKey }));
+    }
+  }, [filterKey, selection.filterKey, d.data, page, meta.page]);
+  const pagination: PageControl = {
+    ...meta,
+    onPage: next => setSelection(previous => ({ ...previous, page: next, filterKey })),
+    onPageSize: pageSize => setSelection({ page: 1, pageSize, filterKey }),
+  };
+  return { ...d, failed: d.failed || Boolean(d.data && !d.data.pagination), pagination, items: rows(d.data?.items), pageSize: selection.pageSize };
+}
 export function DataState({ loading, failed, reload, children, shape }: {
   shape?: 'plans' | 'calendar' | 'folio';
   loading: boolean;
@@ -128,12 +159,15 @@ type Col = {
   render?: (r: Row) => ReactNode;
 };
 export const col = (key: string, en: string, vi: string, render?: Col['render']): Col => ({ key, label: L(en, vi), render });
-export function Table({ data, columns }: {
+export function Table({ data, columns, pagination, pinnedFirst = false, resetKey = '' }: {
   data: Row[];
   columns: Col[];
+  pagination?: PageControl;
+  pinnedFirst?: boolean;
+  resetKey?: string;
 }) {
   const { t } = useLocale();
-  return <SimpleTable rows={data} columns={columns.map(c => ({ key: c.key, title: t(c.label), render: c.render }))} empty={t(L('No records.', 'Chưa có dữ liệu.'))} />;
+  return <SimpleTable rows={data} pagination={pagination} pinnedFirst={pinnedFirst} resetKey={resetKey} columns={columns.map(c => ({ key: c.key, title: t(c.label), render: c.render }))} empty={t(L('No records.', 'Chưa có dữ liệu.'))} />;
 }
 // Reuse declared table columns and metric labels, without rendering live rows or actions.
 function DataPreview({ nodes }: { nodes: ReactNode }) {
@@ -141,10 +175,10 @@ function DataPreview({ nodes }: { nodes: ReactNode }) {
   const elements = Children.toArray(nodes).filter(isValidElement);
   if (!elements.length) return <div className="skeleton-stack"><Skeleton className="skeleton-title" width="35%" /><Skeleton /><Skeleton width="75%" /></div>;
   return <>{elements.map((node, index) => {
-    const p = node.props as { children?: ReactNode; className?: string; title?: ReactNode; label?: ReactNode; action?: ReactNode; subtitle?: ReactNode; columns?: Col[]; icon?: string; };
+    const p = node.props as { children?: ReactNode; className?: string; title?: ReactNode; label?: ReactNode; action?: ReactNode; subtitle?: ReactNode; columns?: Col[]; icon?: string; pagination?: PageControl; pinnedFirst?: boolean; };
     const key = node.key ?? index;
     if (node.type === Fragment) return <DataPreview key={key} nodes={p.children} />;
-    if (node.type === Table && p.columns) return <TableSkeleton key={key} columns={p.columns.map(c => ({ key: c.key, title: t(c.label) }))} calendar={p.columns.length > 7 && p.columns.slice(1).every(c => /^\d{4}-\d{2}-\d{2}$/.test(c.key))} />;
+    if (node.type === Table && p.columns) return <TableSkeleton key={key} count={p.pagination?.pageSize} pinnedFirst={p.pinnedFirst} columns={p.columns.map(c => ({ key: c.key, title: t(c.label) }))} calendar={p.columns.length > 1 && p.columns.slice(1).every(c => /^\d{4}-\d{2}-\d{2}$/.test(c.key))} />;
     if (node.type === Card) return <Card key={key} title={p.title} subtitle={p.subtitle} action={p.action ? <Skeleton className="skeleton-field" width="110px" /> : undefined}><div className="skeleton-stack"><DataPreview nodes={p.children} /></div></Card>;
     if (node.type === Metric) return <Metric key={key} label={p.label} icon={p.icon} value={<Skeleton className="skeleton-value" />} />;
     if (p.className === 'live-details' || p.className === 'pricing-summary') {

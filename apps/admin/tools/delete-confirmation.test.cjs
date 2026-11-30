@@ -81,6 +81,7 @@ test('shared delete action keeps the existing async handler and destructive cont
     react: {},
     '../lib/date-picker': {},
     '../components/ui': {},
+    '../lib/pagination': {},
     '../components/skeleton': {},
     '../components/image-upload': {},
     '../components/money-input': {},

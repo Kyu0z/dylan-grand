@@ -1,7 +1,9 @@
+import { LedgerPagination } from './ledger-pagination';
+import { pageMeta, type PageControl } from '../lib/pagination';
 import { PickerFooter } from './picker-footer';
 import { fieldPlaceholder } from '../lib/field-placeholder';
 import { calendarCells, calendarIso, displayPickerValue, hotelNow, parseCalendarDate, pickerValueInRange, popupPosition, validPickerValue } from '../lib/date-picker';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, } from 'react';
 import { createPortal } from 'react-dom';
 import { ImageUpload } from './image-upload';
 import { IMAGE_ACCEPT, readImageFile } from '../lib/image-upload';
@@ -448,7 +450,7 @@ export function DateField({ label, placeholder, className = '', value, onChange,
     {label && <label className="form-label" htmlFor={controlId}>{label}</label>}
     <div className="popover-control">
       <input type="hidden" name={name} value={current} disabled={disabled} />
-      <button ref={buttonRef} id={controlId} type="button" disabled={disabled} aria-label={ariaLabel ?? (label ? undefined : title)} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined} aria-required={required} className={`field-control control-button ${className} ${open ? 'is-open' : ''}`.trim()} onClick={toggle}>
+      <button ref={buttonRef} id={controlId} type="button" disabled={disabled} aria-label={ariaLabel ?? (label ? undefined : title)} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined} aria-required={required} className={`field-control control-button ${className} ${open ? 'is-open' : ''}`.trim()} aria-label={typeof label === 'string' ? label : undefined} aria-expanded={open} aria-haspopup="listbox" onClick={toggle}>
         <span className={`control-text ${current ? '' : 'placeholder'}`}>{displayPickerValue(current, withTime) || fieldPlaceholder(language, withTime ? 'datetime-local' : 'date', label, placeholder)}</span>
         <Icon name="calendar" size={16} className="control-icon" />
       </button>
@@ -523,6 +525,7 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
 }) {
   const { language } = useLocale();
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const selectTriggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   useDismissLayer(open, [wrapperRef], () => setOpen(false));
   const currentValue = typeof value === 'string' ? value : '';
@@ -532,18 +535,28 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
     {label && <span className="form-label">
       {label}
     </span>}
-    <div className="popover-control" ref={wrapperRef}>
+    <div className="popover-control" ref={wrapperRef} onKeyDown={event => {
+      if (event.key === 'Escape' && open) { event.preventDefault(); setOpen(false); selectTriggerRef.current?.focus(); }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      if (!open) { setOpen(true); return; }
+      const options = Array.from(wrapperRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []);
+      if (!options.length) return;
+      const index = options.indexOf(document.activeElement as HTMLButtonElement);
+      options[index < 0 ? Math.max(0, choices.findIndex(choice => choice.value === currentValue)) : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus();
+    }}>
       <input type="hidden" name={name} value={currentValue} />
-      <button type="button" className={`field-control control-button ${className} ${open ? 'is-open' : ''}`.trim()} onClick={() => setOpen((current) => !current)}>
+      <button ref={selectTriggerRef} type="button" className={`field-control control-button ${className} ${open ? 'is-open' : ''}`.trim()} aria-label={typeof label === 'string' ? label : undefined} aria-expanded={open} aria-haspopup="listbox" onClick={() => setOpen((current) => !current)}>
         <span className={`control-text ${active ? '' : 'placeholder'}`}>
           {display}
         </span>
         <Icon name="down" size={15} className={`control-icon ${open ? 'rotate' : ''}`} />
       </button>
       {open && <div className="popover-panel select-panel" role="listbox">
-        {choices.map((choice) => <button type="button" key={choice.value} className={`select-option ${choice.value === currentValue ? 'selected' : ''}`} onClick={() => {
+        {choices.map((choice) => <button type="button" key={choice.value} role="option" aria-selected={choice.value === currentValue} className={`select-option ${choice.value === currentValue ? 'selected' : ''}`} onClick={() => {
           emitSelectValue(name, choice.value, onChange);
           setOpen(false);
+          selectTriggerRef.current?.focus();
         }}>
           <span>
             {choice.label}
@@ -658,34 +671,76 @@ export function Empty({ message }: {
     </p>
   </div>;
 }
-export function SimpleTable({ columns, rows, empty }: {
+type LocalPage = { page: number; pageSize: number; resetKey: string };
+const TablePages = createContext<Map<string, LocalPage> | null>(null);
+
+export function TablePaginationScope({ children }: { children: ReactNode }) {
+  const memory = useRef(new Map<string, LocalPage>());
+  return <TablePages.Provider value={memory.current}>{children}</TablePages.Provider>;
+}
+
+export function useTablePageSize(keys: string[]) {
+  const calendar = keys.length > 1 && keys.slice(1).every(key => /^\d{4}-\d{2}-\d{2}$/.test(key));
+  return useContext(TablePages)?.get(calendar ? 'inventory-calendar' : keys.join('|'))?.pageSize ?? 5;
+}
+
+export function SimpleTable<T extends object>({ columns, rows, empty, pagination, pinnedFirst = false, resetKey = '' }: {
   columns: {
     title: ReactNode;
     key: string;
     className?: string;
-    render?: (row: Record<string, unknown>) => ReactNode;
+    render?: (row: T) => ReactNode;
   }[];
-  rows: Record<string, unknown>[];
+  rows: T[];
   empty?: ReactNode;
+  pagination?: PageControl;
+  pinnedFirst?: boolean;
+  resetKey?: string;
 }) {
-  return <div className="table-wrap">
-    <table className="data-table">
-      <thead>
-        <tr>
-          {columns.map((column) => <th key={column.key} className={column.className}>
-            {column.title}
-          </th>)}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row, index) => <tr key={String(row.id ?? row.number ?? row.code ?? row.email ?? index)}>
-          {columns.map((column) => <td key={column.key} className={column.className}>
-            {column.render?.(row) ?? String(row[column.key] ?? '—')}
-          </td>)}
-        </tr>)}
-      </tbody>
-    </table>
-    {!rows.length && <Empty message={empty ?? 'No records match your filters.'} />}
+  const { t } = useLocale();
+  const memory = useContext(TablePages);
+  const calendar = columns.length > 1 && columns.slice(1).every(column => /^\d{4}-\d{2}-\d{2}$/.test(column.key));
+  const memoryKey = calendar ? 'inventory-calendar' : columns.map(column => column.key).join('|');
+  const [local, setLocal] = useState<LocalPage>(() => memory?.get(memoryKey) ?? { page: 1, pageSize: 5, resetKey });
+  const page = local.resetKey === resetKey ? local.page : 1;
+  const meta = pageMeta(rows.length, page, local.pageSize);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pagination && (local.page !== meta.page || local.resetKey !== resetKey))
+      setLocal(previous => ({ ...previous, page: meta.page, resetKey }));
+  }, [pagination, local.page, local.resetKey, meta.page, resetKey]);
+  useEffect(() => {
+    if (!pagination) memory?.set(memoryKey, { ...local, page: meta.page, resetKey });
+  }, [memory, memoryKey, pagination, local, meta.page, resetKey]);
+  const control: PageControl = pagination ?? {
+    ...meta,
+    onPage: next => setLocal(previous => ({ ...previous, page: next, resetKey })),
+    onPageSize: pageSize => setLocal({ page: 1, pageSize, resetKey }),
+  };
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [control.page, control.pageSize, resetKey]);
+  const visibleRows = pagination ? rows : rows.slice((meta.page - 1) * meta.pageSize, meta.page * meta.pageSize);
+  return <div className="ledger-table">
+    <div ref={scrollRef} className={`table-wrap ledger-scroll${pinnedFirst ? ' ledger-pinned' : ''}${calendar ? ' ledger-calendar' : ''}`} tabIndex={0} role="region" aria-label={t(L('Scrollable table', 'Bảng có thể cuộn'))}>
+      <table className="data-table">
+        <thead><tr>
+          {columns.map(column => <th scope="col" key={column.key} className={column.className}>{column.title}</th>)}
+        </tr></thead>
+        <tbody>
+          {visibleRows.map((row, index) => {
+            const record = row as Record<string, unknown>;
+            return <tr key={String(record.id ?? record.number ?? record.code ?? record.email ?? index)}>
+              {columns.map(column => <td key={column.key} className={[column.className, /^(comment|response|message|reason|lateArrivalNote|bookings)$/.test(column.key) ? 'ledger-wrap-text' : ''].filter(Boolean).join(' ')}>
+                {column.render?.(row) ?? String(record[column.key] ?? '—')}
+              </td>)}
+            </tr>;
+          })}
+        </tbody>
+      </table>
+      {!visibleRows.length && <Empty message={empty ?? t(L('No records match your filters.', 'Không có dữ liệu phù hợp.'))} />}
+    </div>
+    <LedgerPagination {...control} />
   </div>;
 }
 export function Tabs({ items, value, onChange }: {

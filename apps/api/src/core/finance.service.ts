@@ -1,3 +1,4 @@
+import { paginate, type PageRequest } from './pagination';
 import { transactionEmailsEnabled } from './email-delivery';
 import { assertPromotionUnused, assertServiceUnused, promotionValues, serviceValues } from './catalog-management';
 import { createWithCode, normalizeCatalogCode, promotionCode } from './catalog-code';
@@ -65,7 +66,11 @@ export class FinanceService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return this.folio(code);
   }
-  payments() { return this.db.paymentTransaction.findMany({ include: { booking: { select: { code: true } } }, orderBy: { createdAt: 'desc' } }); }
+  payments(page?: PageRequest) {
+    const query = { include: { booking: { select: { code: true } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+    if (!page) return this.db.paymentTransaction.findMany(query);
+    return paginate(page, () => this.db.paymentTransaction.count(), (skip, take) => this.db.paymentTransaction.findMany({ ...query, skip, take }));
+  }
   async recordPayment(code: string, dto: ManualPaymentDto, actorId: string) {
     const b = await this.getBooking(code);
     if (['EXPIRED'].includes(b.status))
@@ -254,15 +259,32 @@ export class FinanceService {
       return { message: 'Extra service deleted successfully.' };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
-  async guests() {
-    const guests = await this.db.guest.findMany({ include: { bookings: { select: { code: true, status: true, totalVnd: true } } }, orderBy: { createdAt: 'desc' } });
-    return guests.map((g) => ({ ...g, stays: g.bookings.filter((b) => b.status === 'CHECKED_OUT').length }));
+  async guests(page?: PageRequest, search = '') {
+    const include = { bookings: { select: { code: true, status: true, totalVnd: true } } } as const;
+    const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+    const mapGuest = (g: Prisma.GuestGetPayload<{ include: typeof include }>) => ({ ...g, stays: g.bookings.filter(b => b.status === 'CHECKED_OUT').length });
+    if (!page) return (await this.db.guest.findMany({ include, orderBy })).map(mapGuest);
+    if (!search) return paginate(page, () => this.db.guest.count(), async (skip, take) => (await this.db.guest.findMany({ include, orderBy, skip, take })).map(mapGuest));
+    const where = Prisma.sql`WHERE strpos(lower(name || ' ' || email), lower(${search})) > 0`;
+    return this.db.$transaction(async tx => paginate(page,
+      async () => Number((await tx.$queryRaw<{ total: bigint }[]>(Prisma.sql`SELECT count(*) AS total FROM "Guest" ${where}`))[0]?.total ?? 0),
+      async (skip, take) => {
+        const ids = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM "Guest" ${where} ORDER BY "createdAt" DESC, id DESC LIMIT ${take} OFFSET ${skip}`);
+        const guests = await tx.guest.findMany({ where: { id: { in: ids.map(row => row.id) } }, include });
+        const byId = new Map(guests.map(guest => [guest.id, guest]));
+        return ids.flatMap(({ id }) => { const guest = byId.get(id); return guest ? [mapGuest(guest)] : []; });
+      }
+    ), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
   async publicReviews() {
     const rows = await this.db.review.findMany({ where: { isVisible: true }, select: { id: true, stars: true, comment: true, response: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100 });
     return rows;
   }
-  reviews() { return this.db.review.findMany({ include: { booking: { select: { code: true, guest: { select: { name: true } } } } }, orderBy: { createdAt: 'desc' } }); }
+  reviews(page?: PageRequest) {
+    const query = { include: { booking: { select: { code: true, guest: { select: { name: true } } } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+    if (!page) return this.db.review.findMany(query);
+    return paginate(page, () => this.db.review.count(), (skip, take) => this.db.review.findMany({ ...query, skip, take }));
+  }
   async review(code: string, dto: ReviewDto, customerId?: string) {
     const b = await this.db.booking.findUnique({ where: { code } });
     if (!b || (!(customerId && b.customerId === customerId) && b.lookupTokenHash !== (await import('./util.js')).sha(dto.lookupToken ?? ''))) {

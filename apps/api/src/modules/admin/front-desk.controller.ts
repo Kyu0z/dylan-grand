@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { readPagination } from '../../core/pagination';
+import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../../common/auth/auth.guard';
 import { BookingService } from '../../core/booking.service';
@@ -10,7 +11,10 @@ import { AssignRoomDto, ExtendStayDto, LateArrivalDto, NoShowDto } from '../../c
 @Controller('admin/front-desk')
 export class AdminFrontDeskController {
   constructor(private readonly bookings: BookingService) { }
-  @Get() @ApiOperation({ summary: '[DB] Arrivals / In-house / Departures' }) list() { return this.bookings.frontDesk(); }
+  @Get() @ApiOperation({ summary: '[DB] Arrivals / In-house / Departures' }) list(@Query('page') page?: string, @Query('pageSize') pageSize?: string, @Query('tab') tab = 'arrivals') {
+    const request = readPagination(page, pageSize);
+    return request ? this.bookings.pagedFrontDesk(request, tab) : this.bookings.frontDesk();
+  }
   @Post('reservations/:code/assign-room') @ApiOperation({ summary: '[DB] Assign or transfer room; check continuity and housekeeping' })
   assign(@Param('code') code: string, @Body() dto: AssignRoomDto, @Req() req: { user: { id: string } }) { return this.bookings.assignRoom(code, dto, req.user.id); }
   @Post('reservations/:code/check-in') @ApiOperation({ summary: '[DB] Check in confirmed reservation into inspected room' })

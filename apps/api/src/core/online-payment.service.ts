@@ -1,3 +1,4 @@
+import { paginate, type PageRequest } from './pagination';
 import { transactionEmailsEnabled } from './email-delivery';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
@@ -97,7 +98,11 @@ export class OnlinePaymentService {
       return false;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
-  orders() { return this.db.paymentOrder.findMany({ select: { id: true, booking: { select: { code: true } }, provider: true, channel: true, environment: true, amountVnd: true, status: true, transactionRef: true, expiresAt: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 200 }); }
+  orders(page?: PageRequest) {
+    const query = { select: { id: true, booking: { select: { code: true } }, provider: true, channel: true, environment: true, amountVnd: true, status: true, transactionRef: true, expiresAt: true, createdAt: true }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+    if (!page) return this.db.paymentOrder.findMany({ ...query, take: 200 });
+    return paginate(page, () => this.db.paymentOrder.count(), (skip, take) => this.db.paymentOrder.findMany({ ...query, skip, take }));
+  }
   async reconcile(id: string, actorId: string) {
     const order = await this.db.paymentOrder.findUnique({ where: { id } });
     const config = gatewayConfig();
@@ -151,7 +156,11 @@ export class OnlinePaymentService {
       return { status, id: reserved.request.id };
     });
   }
-  refunds() { return this.db.onlineRefundRequest.findMany({ include: { paymentOrder: { select: { booking: { select: { code: true } }, provider: true } } }, orderBy: { createdAt: 'desc' }, take: 200 }); }
+  refunds(page?: PageRequest) {
+    const query = { include: { paymentOrder: { select: { booking: { select: { code: true } }, provider: true } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+    if (!page) return this.db.onlineRefundRequest.findMany({ ...query, take: 200 });
+    return paginate(page, () => this.db.onlineRefundRequest.count(), (skip, take) => this.db.onlineRefundRequest.findMany({ ...query, skip, take }));
+  }
   async mockRefund(code: string, amountVnd: number, key: string, actorId: string) {
     if (gatewayConfig()?.provider !== 'MOCK') throw new NotFoundException();
     return this.db.$transaction(async tx => {

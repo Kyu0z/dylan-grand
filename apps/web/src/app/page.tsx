@@ -119,7 +119,7 @@ export default function HomePage() {
           <Link href="/rooms" className="line-link mt-12 w-fit text-surface">
             <T>{'DISCOVER OUR ROOMS'}</T> <Arrow />
           </Link>
-          <span className="mt-16 text-[10px] tracking-[.2em] text-gold uppercase">
+          <span className="mt-16 text-[11px] tracking-[.2em] text-gold uppercase">
             <T>{'01 / 04 — THE DYLAN EXPERIENCE'}</T>
           </span>
         </div>

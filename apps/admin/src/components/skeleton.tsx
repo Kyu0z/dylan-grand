@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { L } from '../lib/domain';
 import { useLocale } from '../lib/locale';
-import { Metric } from './ui';
+import { Metric, useTablePageSize } from './ui';
 
 export function Skeleton({ className = '', width }: { className?: string; width?: string }) {
   return <span aria-hidden="true" className={`admin-skeleton ${className}`} style={{ width }} />;
@@ -10,8 +10,10 @@ export function LoadingRegion({ children, className = '' }: { children: ReactNod
   const { t } = useLocale();
   return <div role="status" aria-busy="true" aria-label={t(L('Loading data', 'Đang tải dữ liệu'))} className={className}><div aria-hidden="true" className="skeleton-contents">{children}</div></div>;
 }
-export function TableSkeleton({ columns, count = 5, calendar = false }: { columns: { key: string; title: ReactNode }[]; count?: number; calendar?: boolean }) {
-  return <div className="table-wrap"><table className="data-table skeleton-table"><thead><tr>{columns.map(c => <th key={c.key}>{c.title}</th>)}</tr></thead><tbody>{Array.from({ length: count }, (_, row) => <tr key={row}>{columns.map((c, i) => <td key={c.key}>{calendar && i > 0 ? <Skeleton className="skeleton-calendar-slot" /> : /status|active|published|sellable|role/i.test(c.key) ? <Skeleton className="skeleton-badge" /> : /action/i.test(c.key) ? <div className="skeleton-actions"><Skeleton className="skeleton-square" /><Skeleton className="skeleton-square" /></div> : <div className="skeleton-cell"><Skeleton width={i === 0 ? '85%' : `${60 + ((row + i) % 3) * 10}%`} />{/guest|member|name/i.test(c.key) && i < 2 && <Skeleton className="skeleton-small" width="65%" />}</div>}</td>)}</tr>)}</tbody></table></div>;
+export function TableSkeleton({ columns, count, calendar = false, pinnedFirst = false }: { columns: { key: string; title: ReactNode }[]; count?: number; calendar?: boolean; pinnedFirst?: boolean }) {
+  const savedSize = useTablePageSize(columns.map(column => column.key));
+  const rowCount = count ?? savedSize;
+  return <div className={`table-wrap ledger-scroll${pinnedFirst || calendar ? ' ledger-pinned' : ''}${calendar ? ' ledger-calendar' : ''}`}><table className="data-table skeleton-table"><thead><tr>{columns.map(c => <th key={c.key}>{c.title}</th>)}</tr></thead><tbody>{Array.from({ length: rowCount }, (_, row) => <tr key={row}>{columns.map((c, i) => <td key={c.key}>{calendar && i > 0 ? <Skeleton className="skeleton-calendar-slot" /> : /status|active|published|sellable|role/i.test(c.key) ? <Skeleton className="skeleton-badge" /> : /action/i.test(c.key) ? <div className="skeleton-actions"><Skeleton className="skeleton-square" /><Skeleton className="skeleton-square" /></div> : <div className="skeleton-cell"><Skeleton width={i === 0 ? '85%' : `${60 + ((row + i) % 3) * 10}%`} />{/guest|member|name/i.test(c.key) && i < 2 && <Skeleton className="skeleton-small" width="65%" />}</div>}</td>)}</tr>)}</tbody></table></div>;
 }
 export function MetricSkeleton({ labels }: { labels: ReactNode[] }) {
   return <div className="metric-grid three">{labels.map((label, i) => <Metric key={i} label={label} value={<Skeleton className="skeleton-value" />} />)}</div>;

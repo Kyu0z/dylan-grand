@@ -162,7 +162,7 @@ function AvailabilityContent() {
                   <strong className="text-lg">
                     {money(room.total)}
                   </strong>
-                  <p className="mt-1 text-[11px] text-muted">{money(room.price)} <T>{"/ night · available rooms:"}</T>{" "}{room.available}</p>
+                  <p className="mt-1 text-[12px] text-muted">{money(room.price)} <T>{"/ night · available rooms:"}</T>{" "}{room.available}</p>
                 </div>
                 <button className="btn-primary" onClick={() => go(room.id)}><T>{"CHOOSE ROOM"}</T>{" "}<Arrow /></button>
               </div>

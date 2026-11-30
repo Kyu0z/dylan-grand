@@ -73,7 +73,7 @@ export function RoomCard({ room, compact = false, onOpen }: { room: Room; compac
       </p>
       <div className="mt-auto flex flex-wrap items-end justify-between gap-3 border-t border-line pt-5">
         <div>
-          <span className="block text-[10px] tracking-widest text-muted uppercase"><T>{"from / night"}</T></span>
+          <span className="block text-[11px] tracking-widest text-muted uppercase"><T>{"from / night"}</T></span>
           <strong className="text-base font-medium">
             {money(room.price)}
           </strong>

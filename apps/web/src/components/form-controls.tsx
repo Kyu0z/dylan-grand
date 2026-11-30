@@ -319,7 +319,7 @@ export function DateField({
               );
             })}
           </div>
-          <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-[11px] tracking-[.1em]">
+          <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-[12px] tracking-[.1em]">
             <button type="button" className="lux-calendar-link" onClick={() => setVisibleMonth(new Date())}><T>{"THIS MONTH"}</T></button>
             <button type="button" className="lux-calendar-link" onClick={() => setOpen(false)}><T>{"CLOSE"}</T></button>
           </div>

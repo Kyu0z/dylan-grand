@@ -2,11 +2,11 @@ import { LoadingRegion, Skeleton } from '../components/skeleton';
 import { mergePricingRates } from '../lib/pricing-table';
 import { displayPickerValue, hotelNow, nextPickerValue } from '../lib/date-picker';
 import { useState, type ReactNode } from 'react';
-import { Badge, Button, Card, IconAction, Metric, Modal, NativeSelect, PageHeader, SearchBox, TextInput } from '../components/ui';
+import { Badge, Button, Card, IconAction, Metric, Modal, NativeSelect, PageHeader, SearchBox, TablePaginationScope, TextInput } from '../components/ui';
 import { useAdminAuth } from '../lib/admin-auth';
 import { L, nav, type Localized } from '../lib/domain';
 import { useLocale } from '../lib/locale';
-import { Cash, DataState, RowActions, StatusValue, Table, col, createDeleteAction, date, displayDate, field, num, obj, options, pathId, plusDays, rows, str, today, useAction, useData, type Action, type Field, type Row, type Values } from './business-ui';
+import { Cash, DataState, RowActions, StatusValue, Table, col, createDeleteAction, date, displayDate, field, num, obj, options, pathId, plusDays, rows, str, today, useAction, useData, useDebouncedText, usePagedData, type Action, type Field, type Row, type Values } from './business-ui';
 const rcode = (r: Row) => str(r.code);
 const text = (r: Row, key: string) => str(r[key]);
 const amountField = field('amountVnd', 'Amount (VND)', 'Số tiền (VND)', { kind: 'money', min: 1, max: 2000000000 });
@@ -37,7 +37,7 @@ function Frame({ path, reload, action, children }: {
   children: ReactNode;
 }) {
   const { t } = useLocale();
-  return <div className="page-stack">
+  return <TablePaginationScope><div className="page-stack">
     <PageHeader title={t(nav.find(n => n.path === path)!.label)} action={<RowActions>
       <Button variant="secondary" icon="refresh" onClick={reload}>
         {t(L('Refresh', 'Tải lại'))}
@@ -45,7 +45,7 @@ function Frame({ path, reload, action, children }: {
       {action}
     </RowActions>} />
     {children}
-  </div>;
+  </div></TablePaginationScope>;
 }
 function Act({ label, onClick, danger = false }: {
   label: Localized;
@@ -59,7 +59,7 @@ function Act({ label, onClick, danger = false }: {
 }
 function Hotel() {
   const d = useData<Row>('/admin/hotel');
-  const inquiries = useData<Row[]>('/admin/hotel/inquiries');
+  const inquiries = usePagedData('/admin/hotel/inquiries');
   const o = useOps(() => {
     d.reload();
     inquiries.reload();
@@ -100,7 +100,7 @@ function Hotel() {
     </DataState>
     <DataState {...inquiries}>
       <Card title={o.t(L('Guest enquiries', 'Liên hệ của khách'))}>
-        <Table data={rows(inquiries.data)} columns={[
+        <Table data={inquiries.items} pagination={inquiries.pagination} columns={[
           col('name', 'Name', 'Họ tên'),
           col('email', 'Email', 'Email'),
           col('topic', 'Subject', 'Chủ đề'),
@@ -137,7 +137,7 @@ function RoomTypes() {
   </Button>}>
     <DataState {...d}>
       <Card>
-        <Table data={rows(d.data)} columns={[
+        <Table pinnedFirst data={rows(d.data)} columns={[
           col('code', 'Code', 'Mã'),
           col('name', 'Room type', 'Hạng phòng', r => roomName(r, o.vi)),
           col('maxGuests', 'Guests', 'Số khách'),
@@ -168,7 +168,7 @@ function Physical() {
     {!(types.loading) && (types.failed) && <Button variant="secondary" onClick={() => { types.reload(); }}>{o.t(L('Unable to load form options. Retry', 'Không thể tải lựa chọn biểu mẫu. Thử lại'))}</Button>}
     <DataState {...d}>
       <Card>
-        <Table data={rows(d.data)} columns={[
+        <Table pinnedFirst data={rows(d.data)} columns={[
           col('number', 'Room', 'Phòng'),
           col('floor', 'Floor', 'Tầng'),
           col('type', 'Room type', 'Hạng phòng', r => roomName(obj(r.roomType), o.vi)),
@@ -220,10 +220,10 @@ function Inventory() {
     </Card>
     <DataState {...d}>
       <Card title={o.t(L('Inventory calendar', 'Lịch tồn phòng'))}>
-        <Table data={rooms.filter(r => str(r.number).includes(search))} columns={[col('number', 'Room', 'Phòng'), ...days.map(day => col(day, displayDate(day).slice(0, 5), displayDate(day).slice(0, 5), r => cell(r, day)))]} />
+        <Table pinnedFirst resetKey={`${from}:${length}:${search}`} data={rooms.filter(r => str(r.number).includes(search))} columns={[col('number', 'Room', 'Phòng'), ...days.map(day => col(day, displayDate(day).slice(0, 5), displayDate(day).slice(0, 5), r => cell(r, day)))]} />
       </Card>
       <Card title={o.t(L('Maintenance blocks', 'Lịch bảo trì'))}>
-        <Table data={blocks} columns={[
+        <Table pinnedFirst data={blocks} columns={[
           col('room', 'Room', 'Phòng', r => str(rooms.find(x => x.id === r.roomId)?.number)),
           dateCol('startDate', 'From', 'Từ ngày'),
           dateCol('endDate', 'Until', 'Đến ngày'),
@@ -291,14 +291,14 @@ function Pricing() {
           <div className="pricing-summary"><div><span>{o.t(L('Applicable days', 'Ngày áp dụng'))}</span><strong>{o.t(L('Saturday · Sunday', 'Thứ Bảy · Chủ nhật'))}</strong></div><div><span>{o.t(L('Surcharge / night', 'Phụ thu / đêm'))}</span><strong><Cash value={weekend.surchargeVnd} /></strong></div><div><span>{o.t(L('Status', 'Trạng thái'))}</span><strong>{o.t(weekend.enabled ? L('Enabled', 'Đang áp dụng') : L('Disabled', 'Đã tắt'))}</strong></div></div>
           <p className="pricing-note">{o.t(L('Special rates override both base rates and weekend surcharges.', 'Giá đặc biệt ưu tiên hơn giá cơ bản và phụ thu cuối tuần.'))}</p>
         </Card>
-        <Card title={o.t(L('Room base rates', 'Giá cơ bản từng hạng phòng'))}><Table data={types} columns={[
+        <Card title={o.t(L('Room base rates', 'Giá cơ bản từng hạng phòng'))}><Table pinnedFirst data={types} columns={[
           col('code', 'Code', 'Mã'), col('name', 'Room type', 'Hạng phòng', r => roomName(r, o.vi)), cashCol('baseRateVnd', 'Weekday / night', 'Ngày thường / đêm'), col('weekend', 'Weekend / night', 'Cuối tuần / đêm', r => <Cash value={num(r.baseRateVnd) + (weekend.enabled ? num(weekend.surchargeVnd) : 0)} />), col('actions', 'Actions', 'Thao tác', r => <IconAction name="edit" label={o.t(L('Edit', 'Chỉnh sửa'))} onClick={() => o.action(L('Set base rate', 'Đặt giá cơ bản'), `/admin/pricing/room-types/${pathId(r.code)}/base-rate`, 'PUT', [{ ...amountField, initial: num(r.baseRateVnd) }], undefined, L('Update the future base price without changing existing reservations.', 'Cập nhật giá cơ bản, không đổi giá booking đã tạo.'))} />)
         ]} /></Card>
       </>}
       {tab === 'special' && <>
         <Card title={o.t(L('Special rate periods', 'Đợt giá đặc biệt'))} action={<Button icon="plus" disabled={!types.length} onClick={() => saveSpecial()}>{o.t(L('Add special rate', 'Thêm giá đặc biệt'))}</Button>}>
           <div className="table-toolbar"><SearchBox value={search} onChange={setSearch} placeholder={o.t(L('Search special rates', 'Tìm đợt giá'))} /><NativeSelect value={filterType} choices={[{ value: '', label: o.t(L('All room types', 'Tất cả hạng phòng')) }, ...typeChoices(types, o.vi)]} onChange={e => setFilterType(e.target.value)} /></div>
-          <Table data={rateRows.filter(r => rateName(r).toLowerCase().includes(search.toLowerCase()) && (!filterType || specialTypes(r).some(t => t.code === filterType)))} columns={[
+          <Table resetKey={`${search}:${filterType}`} data={rateRows.filter(r => rateName(r).toLowerCase().includes(search.toLowerCase()) && (!filterType || specialTypes(r).some(t => t.code === filterType)))} columns={[
             col('name', 'Rate name', 'Tên đợt giá', rateName),
             col('rooms', 'Room types', 'Hạng phòng', r => specialTypes(r).map(t => roomName(t, o.vi)).join(', ')),
             dateCol('startDate', 'Start', 'Bắt đầu'), dateCol('endDate', 'End (inclusive)', 'Kết thúc'), cashCol('amountVnd', 'Price / night', 'Giá / đêm'),
@@ -348,12 +348,13 @@ const bookingCols = [
   cashCol('paidVnd', 'Paid', 'Đã thu'), cashCol('balanceVnd', 'Balance', 'Số dư')
 ];
 function Reservations() {
-  const d = useData<Row[]>('/admin/reservations');
   const types = useData<Row[]>('/rooms');
   const plans = useData<Row[]>('/rate-plans');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('');
+  const debouncedSearch = useDebouncedText(search);
+  const d = usePagedData('/admin/reservations', { search: debouncedSearch, status, payment: paymentFilter });
   const [detail, setDetail] = useState('');
   const selected = useData<Row>(detail ? `/admin/reservations/${pathId(detail)}` : null);
   const o = useOps(() => {
@@ -393,16 +394,14 @@ function Reservations() {
   </Button>}>
     {(types.loading || plans.loading) && <LoadingRegion><Skeleton className="skeleton-field" width="180px" /></LoadingRegion>}
     {!(types.loading || plans.loading) && (types.failed || plans.failed) && <Button variant="secondary" onClick={() => { types.reload(); plans.reload(); }}>{o.t(L('Unable to load form options. Retry', 'Không thể tải lựa chọn biểu mẫu. Thử lại'))}</Button>}
-    <DataState {...d}>
-      <Card>
-        <div className="table-toolbar">
-          <SearchBox value={search} onChange={setSearch} placeholder={o.t(L('Search booking or guest', 'Tìm mã đặt hoặc tên khách'))} />
-          <NativeSelect value={status} choices={[{ value: '', label: o.t(L('All statuses', 'Tất cả trạng thái')) }, ...options(['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'NO_SHOW', 'EXPIRED']).map(x => ({ value: x.value, label: o.t(x.label) }))]} onChange={e => setStatus(e.target.value)} />
-        </div>
-        <NativeSelect label={o.t(L('Payment status', 'Trạng thái thanh toán'))} value={paymentFilter} choices={[{ value: '', label: o.t(L('All payments', 'Tất cả thanh toán')) }, ...options(['UNPAID', 'PARTIALLY_PAID', 'PAID', 'REFUND_PENDING']).map(x => ({ value: x.value, label: o.t(x.label) }))]} onChange={e => setPaymentFilter(e.target.value)} />
-        <Table data={rows(d.data).filter(r => (!paymentFilter || paymentFilter === (num(r.balanceVnd) < 0 ? 'REFUND_PENDING' : num(r.paidVnd) <= 0 ? 'UNPAID' : num(r.balanceVnd) <= 0 ? 'PAID' : 'PARTIALLY_PAID')) && (!status || r.status === status) && `${r.code} ${obj(r.guest).name} ${obj(r.guest).email}`.toLowerCase().includes(search.toLowerCase()))} columns={[...bookingCols, col('actions', 'Actions', 'Thao tác', actions)]} />
-      </Card>
-    </DataState>
+    <Card>
+      <div className="table-toolbar">
+        <SearchBox value={search} onChange={setSearch} placeholder={o.t(L('Search booking or guest', 'Tìm mã đặt hoặc tên khách'))} />
+        <NativeSelect value={status} choices={[{ value: '', label: o.t(L('All statuses', 'Tất cả trạng thái')) }, ...options(['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'NO_SHOW', 'EXPIRED']).map(x => ({ value: x.value, label: o.t(x.label) }))]} onChange={e => setStatus(e.target.value)} />
+      </div>
+      <NativeSelect label={o.t(L('Payment status', 'Trạng thái thanh toán'))} value={paymentFilter} choices={[{ value: '', label: o.t(L('All payments', 'Tất cả thanh toán')) }, ...options(['UNPAID', 'PARTIALLY_PAID', 'PAID', 'REFUND_PENDING']).map(x => ({ value: x.value, label: o.t(x.label) }))]} onChange={e => setPaymentFilter(e.target.value)} />
+      <DataState {...d}><Table pinnedFirst data={d.items} pagination={d.pagination} columns={[...bookingCols, col('actions', 'Actions', 'Thao tác', actions)]} /></DataState>
+    </Card>
     {detail && <DataState {...selected}>
       <Card title={`${o.t(L('Reservation', 'Đặt phòng'))} ${detail}`} action={<Act label={L('Close', 'Đóng')} onClick={() => setDetail('')} />}>
         <div className="live-details">
@@ -429,9 +428,9 @@ function Reservations() {
   </Frame>;
 }
 function FrontDesk() {
-  const d = useData<Row>('/admin/front-desk');
-  const o = useOps(d.reload);
   const [tab, setTab] = useState('arrivals');
+  const d = usePagedData('/admin/front-desk', { tab });
+  const o = useOps(d.reload);
   const act = (r: Row) => {
     const base = `/admin/front-desk/reservations/${pathId(r.code)}`;
     const limit = Date.parse(str(r.lateArrivalLimitAt));
@@ -455,28 +454,26 @@ function FrontDesk() {
     </RowActions>;
   };
   return <Frame path="/front-desk" reload={d.reload}>
-    <DataState {...d}>
-      <div className="metric-grid three">
-        {[['arrivals', 'Arrivals / overdue', 'Khách đến / quá hạn'], ['inHouse', 'In-house', 'Đang lưu trú'], ['departures', 'Departures / overdue', 'Khách đi / quá hạn']].map(([key, en, vi]) => <Metric key={key} label={o.t(L(en, vi))} value={rows(d.data?.[key]).length} icon="key" />)}
+    <div className="metric-grid three">
+      {[['arrivals', 'Arrivals / overdue', 'Khách đến / quá hạn'], ['inHouse', 'In-house', 'Đang lưu trú'], ['departures', 'Departures / overdue', 'Khách đi / quá hạn']].map(([key, en, vi]) => <Metric key={key} label={o.t(L(en, vi))} value={d.loading ? <Skeleton className="skeleton-value" /> : d.data?.counts?.[key] ?? '—'} icon="key" />)}
+    </div>
+    <Card>
+      <div className="compact-tabs front-desk-tabs">
+        {[['arrivals', 'Arrivals', 'Khách đến'], ['upcoming', 'Upcoming arrivals', 'Khách sắp đến'], ['inHouse', 'In-house', 'Đang lưu trú'], ['departures', 'Departures', 'Khách đi']].map(([key, en, vi]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
+          {o.t(L(en, vi))}
+        </button>)}
       </div>
-      <Card>
-        <div className="compact-tabs front-desk-tabs">
-          {[['arrivals', 'Arrivals', 'Khách đến'], ['upcoming', 'Upcoming arrivals', 'Khách sắp đến'], ['inHouse', 'In-house', 'Đang lưu trú'], ['departures', 'Departures', 'Khách đi']].map(([key, en, vi]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
-            {o.t(L(en, vi))}
-          </button>)}
-        </div>
-        <Table data={rows(d.data?.[tab])} columns={[...bookingCols, dateTimeCol('noShowDeadlineAt', 'Arrival deadline', 'Hạn nhận phòng'), dateTimeCol('expectedArrivalAt', 'Late arrival', 'Dự kiến đến'), dateTimeCol('lateArrivalLimitAt', 'Hold limit (exclusive)', 'Giới hạn giữ phòng'), col('lateArrivalNote', 'Contact note', 'Ghi chú liên hệ'), col('actions', 'Actions', 'Thao tác', act)]} />
-      </Card>
-    </DataState>
+      <DataState {...d}><Table pinnedFirst data={d.items} pagination={d.pagination} columns={[...bookingCols, dateTimeCol('noShowDeadlineAt', 'Arrival deadline', 'Hạn nhận phòng'), dateTimeCol('expectedArrivalAt', 'Late arrival', 'Dự kiến đến'), dateTimeCol('lateArrivalLimitAt', 'Hold limit (exclusive)', 'Giới hạn giữ phòng'), col('lateArrivalNote', 'Contact note', 'Ghi chú liên hệ'), col('actions', 'Actions', 'Thao tác', act)]} /></DataState>
+    </Card>
     {o.dialog}
   </Frame>;
 }
 function Payments() {
   const { user } = useAdminAuth();
   const canManage = user?.role === 'ADMIN' || user?.role === 'MANAGER';
-  const online = useData<Row[]>(canManage ? '/admin/payments/online-orders' : null);
-  const refundRequests = useData<Row[]>(canManage ? '/admin/payments/online-refunds' : null);
-  const ledger = useData<Row[]>('/admin/payments');
+  const online = usePagedData(canManage ? '/admin/payments/online-orders' : null);
+  const refundRequests = usePagedData(canManage ? '/admin/payments/online-refunds' : null);
+  const ledger = usePagedData('/admin/payments');
   const bookings = useData<Row[]>('/admin/reservations');
   const services = useData<Row[]>('/admin/promotions/services');
   const [code, setCode] = useState('');
@@ -532,7 +529,7 @@ function Payments() {
             {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && services.failed && <Button variant="secondary" onClick={services.reload}>{o.t(L('Unable to load services. Retry', 'Không thể tải dịch vụ. Thử lại'))}</Button>}
             {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && !services.failed && <Act label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', choices: rows(services.data).filter(r => r.isActive).map(r => ({ value: rcode(r), label: str(r.name) })) }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />}
           </RowActions>
-          <Table data={rows(b.services)} columns={[
+          <Table resetKey={code} data={rows(b.services)} columns={[
             col('service', 'Service', 'Dịch vụ', r => str(obj(r.service).name)),
             col('quantity', 'Quantity', 'Số lượng'),
             cashCol('totalVnd', 'Total', 'Tổng'),
@@ -541,15 +538,15 @@ function Payments() {
               {['fulfill', 'cancel'].map(kind => <Act key={kind} label={kind === 'fulfill' ? L('Fulfill', 'Đã cung cấp') : L('Cancel', 'Hủy')} onClick={() => o.action(kind === 'fulfill' ? L('Fulfill service', 'Cung cấp dịch vụ') : L('Cancel service', 'Hủy dịch vụ'), `${serviceBase}/orders/${pathId(r.id)}/${kind}`, 'POST')} />)}
             </RowActions>)
           ]} />
-          <Table data={rows(b.adjustments)} columns={[cashCol('amountVnd', 'Adjustment', 'Điều chỉnh'), col('reason', 'Reason', 'Lý do'), dateCol('createdAt', 'Date', 'Ngày')]} />
+          <Table resetKey={code} data={rows(b.adjustments)} columns={[cashCol('amountVnd', 'Adjustment', 'Điều chỉnh'), col('reason', 'Reason', 'Lý do'), dateCol('createdAt', 'Date', 'Ngày')]} />
         </>}
       </DataState>}
     </Card>
-    {canManage && <DataState {...online}><Card title={o.t(L('Online payment orders', 'Lệnh thanh toán trực tuyến'))}><Table data={rows(online.data)} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(r.booking).code)), col('provider', 'Provider', 'Nhà cung cấp'), col('environment', 'Environment', 'Môi trường'), col('channel', 'Channel', 'Kênh'), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('transactionRef', 'Transaction', 'Mã giao dịch'), dateTimeCol('expiresAt', 'Expiry', 'Hết hạn'), col('action', 'Actions', 'Thao tác', r => r.provider === 'VNPAY' && <Act label={L('Reconcile', 'Đối soát')} onClick={() => o.action(L('Query VNPAY payment', 'Truy vấn thanh toán VNPAY'), `/admin/payments/online-orders/${pathId(r.id)}/reconcile`, 'POST', [], undefined, L('Query the provider; confirm only a verified successful transaction.', 'Truy vấn nhà cung cấp; chỉ xác nhận giao dịch thành công đã xác minh.'))} />)]} /></Card></DataState>}
-    {canManage && <DataState {...refundRequests}><Card title={o.t(L('Online refund requests', 'Yêu cầu hoàn tiền trực tuyến'))}><Table data={rows(refundRequests.data)} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(obj(r.paymentOrder).booking).code)), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('providerRef', 'Reference', 'Mã giao dịch'), dateTimeCol('createdAt', 'Date', 'Ngày')]} /></Card></DataState>}
+    {canManage && <DataState {...online}><Card title={o.t(L('Online payment orders', 'Lệnh thanh toán trực tuyến'))}><Table pinnedFirst data={online.items} pagination={online.pagination} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(r.booking).code)), col('provider', 'Provider', 'Nhà cung cấp'), col('environment', 'Environment', 'Môi trường'), col('channel', 'Channel', 'Kênh'), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('transactionRef', 'Transaction', 'Mã giao dịch'), dateTimeCol('expiresAt', 'Expiry', 'Hết hạn'), col('action', 'Actions', 'Thao tác', r => r.provider === 'VNPAY' && <Act label={L('Reconcile', 'Đối soát')} onClick={() => o.action(L('Query VNPAY payment', 'Truy vấn thanh toán VNPAY'), `/admin/payments/online-orders/${pathId(r.id)}/reconcile`, 'POST', [], undefined, L('Query the provider; confirm only a verified successful transaction.', 'Truy vấn nhà cung cấp; chỉ xác nhận giao dịch thành công đã xác minh.'))} />)]} /></Card></DataState>}
+    {canManage && <DataState {...refundRequests}><Card title={o.t(L('Online refund requests', 'Yêu cầu hoàn tiền trực tuyến'))}><Table pinnedFirst data={refundRequests.items} pagination={refundRequests.pagination} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(obj(r.paymentOrder).booking).code)), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('providerRef', 'Reference', 'Mã giao dịch'), dateTimeCol('createdAt', 'Date', 'Ngày')]} /></Card></DataState>}
     <DataState {...ledger}>
       <Card title={o.t(L('Transaction ledger', 'Sổ giao dịch'))}>
-        <Table data={rows(ledger.data)} columns={[
+        <Table pinnedFirst data={ledger.items} pagination={ledger.pagination} columns={[
           col('booking', 'Reservation', 'Đặt phòng', r => str(obj(r.booking).code)),
           statusCol('kind', 'Kind', 'Loại'),
           statusCol('method', 'Method', 'Phương thức'),
@@ -571,7 +568,7 @@ function Housekeeping() {
         {['DIRTY', 'CLEAN', 'INSPECTED'].map(s => <Metric key={s} label={o.t(L(s === 'DIRTY' ? 'Dirty' : s === 'CLEAN' ? 'Clean' : 'Inspected', s === 'DIRTY' ? 'Cần dọn' : s === 'CLEAN' ? 'Đã dọn' : 'Đã kiểm tra'))} value={rows(d.data).filter(r => r.cleaningStatus === s).length} icon="sparkles" />)}
       </div>
       <Card>
-        <Table data={rows(d.data)} columns={[
+        <Table pinnedFirst data={rows(d.data)} columns={[
           col('number', 'Room', 'Phòng'),
           col('floor', 'Floor', 'Tầng'),
           statusCol('cleaningStatus', 'Status', 'Trạng thái'),
@@ -585,32 +582,31 @@ function Housekeeping() {
   </Frame>;
 }
 function Guests() {
-  const d = useData<Row[]>('/admin/guests');
-  const reviews = useData<Row[]>('/admin/guests/reviews');
+  const [query, setQuery] = useState('');
+  const debouncedSearch = useDebouncedText(query);
+  const d = usePagedData('/admin/guests', { search: debouncedSearch });
+  const reviews = usePagedData('/admin/guests/reviews');
   const o = useOps(() => {
     d.reload();
     reviews.reload();
   });
-  const [query, setQuery] = useState('');
   return <Frame path="/guests" reload={() => {
     d.reload();
     reviews.reload();
   }}>
-    <DataState {...d}>
-      <Card title={o.t(L('Guest directory', 'Danh sách khách'))}>
-        <SearchBox value={query} onChange={setQuery} placeholder={o.t(L('Find guest', 'Tìm khách'))} />
-        <Table data={rows(d.data).filter(r => `${r.name} ${r.email}`.toLowerCase().includes(query.toLowerCase()))} columns={[
-          col('name', 'Name', 'Họ tên'),
-          col('email', 'Email', 'Email'),
-          col('phone', 'Phone', 'Điện thoại'),
-          col('stays', 'Completed stays', 'Lượt lưu trú hoàn tất'),
-          col('bookings', 'Reservations', 'Đặt phòng', r => rows(r.bookings).map(b => str(b.code)).join(', '))
-        ]} />
-      </Card>
-    </DataState>
+    <Card title={o.t(L('Guest directory', 'Danh sách khách'))}>
+      <SearchBox value={query} onChange={setQuery} placeholder={o.t(L('Find guest', 'Tìm khách'))} />
+      <DataState {...d}><Table pinnedFirst data={d.items} pagination={d.pagination} columns={[
+        col('name', 'Name', 'Họ tên'),
+        col('email', 'Email', 'Email'),
+        col('phone', 'Phone', 'Điện thoại'),
+        col('stays', 'Completed stays', 'Lượt lưu trú hoàn tất'),
+        col('bookings', 'Reservations', 'Đặt phòng', r => rows(r.bookings).map(b => str(b.code)).join(', '))
+      ]} /></DataState>
+    </Card>
     <DataState {...reviews}>
       <Card title={o.t(L('Verified stay reviews', 'Đánh giá lưu trú xác thực'))}>
-        <Table data={rows(reviews.data)} columns={[
+        <Table pinnedFirst data={reviews.items} pagination={reviews.pagination} columns={[
           col('guest', 'Guest', 'Khách', r => str(obj(obj(r.booking).guest).name)),
           col('stars', 'Stars', 'Sao'),
           col('comment', 'Review', 'Đánh giá'),

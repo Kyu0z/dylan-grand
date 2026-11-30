@@ -12,7 +12,7 @@ let locale = 'en';
 const localeModule = { useLocale: () => ({ t: v => typeof v === 'string' ? v : v[locale] }) };
 const Metric = () => null;
 const Card = () => null;
-const ui = { Metric, Card, Button: () => null };
+const ui = { Metric, Card, Button: () => null, useTablePageSize: () => 5 };
 function load(file, deps) {
   const source = fs.readFileSync(path.join(__dirname, '../src', file), 'utf8');
   const { outputText, diagnostics } = ts.transpileModule(source, { fileName: file, reportDiagnostics: true, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } });
@@ -26,7 +26,7 @@ function load(file, deps) {
 }
 const runtime = { jsx, jsxs: jsx, Fragment };
 const skeleton = load('components/skeleton.tsx', { 'react/jsx-runtime': runtime, './ui': ui, '../lib/domain': { L }, '../lib/locale': localeModule });
-const business = load('pages/business-ui.tsx', { 'react/jsx-runtime': runtime, react: { Children, isValidElement, Fragment }, '../components/skeleton': skeleton, '../components/ui': ui, '../lib/domain': { L }, '../lib/locale': localeModule, '../components/money-input': {}, '../lib/money-input': {}, '../lib/date-picker': {}, '../components/image-upload': {}, '../components/delete-confirmation': {}, '../lib/admin-auth': {} });
+const business = load('pages/business-ui.tsx', { 'react/jsx-runtime': runtime, react: { Children, isValidElement, Fragment }, '../components/skeleton': skeleton, '../components/ui': ui, '../lib/domain': { L }, '../lib/locale': localeModule, '../components/money-input': {}, '../lib/money-input': {}, '../lib/date-picker': {}, '../components/image-upload': {}, '../components/delete-confirmation': {}, '../lib/admin-auth': {}, '../lib/pagination': {} });
 function expand(node) {
   if (Array.isArray(node)) return node.flatMap(expand);
   if (!isValidElement(node)) return [];
@@ -34,11 +34,11 @@ function expand(node) {
   return [node, ...expand(node.props.children)];
 }
 test('table skeleton uses actual column count, translated headings, and never renders live cells', () => {
-  for (const language of ['en','vi']) {
+  for (const language of ['en', 'vi']) {
     locale = language;
-    const columns = [business.col('name','Name','Họ tên', () => { throw Error('must not render live data'); }), business.col('status','Status','Trạng thái'), business.col('actions','Actions','Thao tác')];
+    const columns = [business.col('name', 'Name', 'Họ tên', () => { throw Error('must not render live data'); }), business.col('status', 'Status', 'Trạng thái'), business.col('actions', 'Actions', 'Thao tác')];
     const content = jsx(Card, { children: jsx(business.Table, { data: [], columns }) });
-    const nodes = expand(business.DataState({ loading: true, failed: false, reload() {}, children: content }));
+    const nodes = expand(business.DataState({ loading: true, failed: false, reload() { }, children: content }));
     assert.equal(nodes.filter(n => n.type === 'th').length, 3);
     assert.equal(nodes.filter(n => n.type === 'td').length, 15);
     assert.equal(nodes.find(n => n.type === 'th').props.children, language === 'en' ? 'Name' : 'Họ tên');
@@ -48,7 +48,7 @@ test('table skeleton uses actual column count, translated headings, and never re
 });
 test('loading, error and loaded/empty paths are distinct', () => {
   const child = jsx('p', { children: 'real data' });
-  const reload = () => {};
+  const reload = () => { };
   assert.equal(business.DataState({ loading: true, failed: false, reload, children: child }).type, skeleton.LoadingRegion);
   const error = expand(business.DataState({ loading: false, failed: true, reload, children: child }));
   assert.ok(error.some(n => n.props.role === 'alert'));

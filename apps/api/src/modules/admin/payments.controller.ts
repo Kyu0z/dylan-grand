@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { readPagination } from '../../core/pagination';
+import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../../common/auth/auth.guard';
 import { OnlinePaymentService } from '../../core/online-payment.service';
@@ -17,12 +18,12 @@ class MockRefundDto {
 @Controller('admin/payments')
 export class AdminPaymentsController {
   constructor(private readonly finance: FinanceService, private readonly online: OnlinePaymentService) { }
-  @Get('online-orders') @Roles('ADMIN', 'MANAGER') orders() { return this.online.orders(); }
-  @Get('online-refunds') @Roles('ADMIN', 'MANAGER') refunds() { return this.online.refunds(); }
+  @Get('online-orders') @Roles('ADMIN', 'MANAGER') orders(@Query('page') page?: string, @Query('pageSize') pageSize?: string) { return this.online.orders(readPagination(page, pageSize)); }
+  @Get('online-refunds') @Roles('ADMIN', 'MANAGER') refunds(@Query('page') page?: string, @Query('pageSize') pageSize?: string) { return this.online.refunds(readPagination(page, pageSize)); }
   @Post('online-orders/:id/reconcile') @Roles('ADMIN', 'MANAGER') reconcile(@Param('id') id: string, @Req() req: { user: { id: string } }) { return this.online.reconcile(id, req.user.id); }
   @Post('reservations/:code/vnpay-refund') @Roles('ADMIN', 'MANAGER') vnpayRefund(@Param('code') code: string, @Body() dto: MockRefundDto, @Req() req: { user: { id: string } }) { return this.online.vnpayRefund(code, dto.amountVnd, dto.idempotencyKey, req.user.id); }
   @Post('reservations/:code/mock-refund') @Roles('ADMIN', 'MANAGER') mockRefund(@Param('code') code: string, @Body() dto: MockRefundDto, @Req() req: { user: { id: string } }) { return this.online.mockRefund(code, dto.amountVnd, dto.idempotencyKey, req.user.id); }
-  @Get() @ApiOperation({ summary: '[DB] Manual payment and refund ledger' }) list() { return this.finance.payments(); }
+  @Get() @ApiOperation({ summary: '[DB] Manual payment and refund ledger' }) list(@Query('page') page?: string, @Query('pageSize') pageSize?: string) { return this.finance.payments(readPagination(page, pageSize)); }
   @Get('reservations/:code/folio') @ApiOperation({ summary: '[DB] Invoice charges, payment totals, net balance' })
   folio(@Param('code') code: string) { return this.finance.folio(code); }
   @Post('reservations/:code/manual-payment') @ApiOperation({ summary: '[DB] Record actual cash/bank receipt (idempotent)', description: 'Never charges a card; bank reference required for transfers.' })
