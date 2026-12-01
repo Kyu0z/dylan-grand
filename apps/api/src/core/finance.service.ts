@@ -7,6 +7,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { ExtraServiceDto, FolioAdjustmentDto, ManualPaymentDto, ManualRefundDto, PromotionDto, ReviewDto, ReviewResponseDto, ServiceOrderDto, UpdateExtraServiceDto, UpdatePromotionDto } from './contracts';
 import { assertVnd } from './util';
+import { arrivalState, isHoldPolicy, snapshot } from './payment-policy';
 @Injectable()
 export class FinanceService {
   constructor(private readonly db: PrismaService) { }
@@ -33,7 +34,12 @@ export class FinanceService {
     const balanceVnd = dueVnd - totals.netReceived;
     const paymentStatus = balanceVnd < 0 ? 'REFUND_PENDING' : totals.refunded > 0 ? (totals.netReceived <= 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED') :
       totals.netReceived <= 0 ? 'UNPAID' : balanceVnd <= 0 ? 'PAID' : 'PARTIALLY_PAID';
+    const arrival = arrivalState({ ...b, paidVnd: totals.netReceived });
+    const restrictArrival = b.status === 'CONFIRMED' && arrival.modern;
     return {
+      arrivalPaymentLocked: restrictArrival && (arrival.expired || !arrival.paymentReviewRequired),
+      initialPaymentShortfallVnd: restrictArrival && !arrival.expired ? Math.max(0, arrival.requiredVnd - totals.netReceived) : 0,
+      arrivalMutationLocked: restrictArrival && arrival.expired,
       code, bookingStatus: b.status, dueVnd, roomTotalVnd: b.roomTotalVnd, discountVnd: b.discountVnd,
       extraTotalVnd: b.extraTotalVnd, cancellationFeeVnd: b.cancelFeeVnd, ...totals, balanceVnd, paymentStatus,
       paymentOrder: await this.db.paymentOrder.findUnique({ where: { bookingId: b.id }, select: { provider: true, status: true, amountVnd: true } }), services: b.services, adjustments: b.adjustments, transactions: b.payments
@@ -59,6 +65,10 @@ export class FinanceService {
       if (await tx.onlineRefundRequest.count({ where: { paymentOrder: { bookingId: booking.id }, status: { in: ['PROCESSING', 'REVIEW_REQUIRED'] } } })) throw new ConflictException('Existing refund requires reconciliation.');
       if (!current || !['CONFIRMED', 'CHECKED_IN'].includes(current.status) || current.totalVnd + dto.amountVnd < 0)
         throw new ConflictException('Adjustment would make folio negative.');
+      if (current.status === 'CONFIRMED' && isHoldPolicy(snapshot(current.paymentPolicySnapshot))) {
+        const payments = await tx.paymentTransaction.findMany({ where: { bookingId: current.id } });
+        if (arrivalState({ ...current, paidVnd: this.sums(payments).netReceived }).expired) throw new ConflictException('Arrival hold expired. Mark no-show or resolve the payment exception.');
+      }
       assertVnd(current.totalVnd + dto.amountVnd);
       await tx.folioAdjustment.create({ data: { bookingId: booking.id, amountVnd: dto.amountVnd, reason: dto.reason, actorId, idempotencyKey: dto.idempotencyKey } });
       await tx.booking.update({ where: { id: booking.id }, data: { totalVnd: { increment: dto.amountVnd } } });
@@ -89,6 +99,12 @@ export class FinanceService {
       if (current.status === 'PENDING' && await tx.paymentOrder.findUnique({ where: { bookingId: b.id } })) throw new ConflictException('Online holds require verified online payment.');
       const transactions = await tx.paymentTransaction.findMany({ where: { bookingId: b.id } });
       const totals = this.sums(transactions);
+      if (current.status === 'CONFIRMED' && isHoldPolicy(snapshot(current.paymentPolicySnapshot))) {
+        const state = arrivalState({ ...current, paidVnd: totals.netReceived });
+        if (state.expired) throw new ConflictException('Arrival hold expired. Mark no-show or resolve the payment exception.');
+        if (!state.paymentReviewRequired) throw new ConflictException('Remaining balance is due at check-out. Additional pre-arrival payments are not accepted.');
+        if (dto.amountVnd !== state.requiredVnd - totals.netReceived) throw new ConflictException('Resolve the exact outstanding initial payment before arrival.');
+      }
       if (current.status === 'EXPIRED' || (current.status === 'PENDING' && current.holdExpiresAt && current.holdExpiresAt <= new Date()))
         throw new ConflictException('Cannot receive payment for expired hold.');
       const due = ['CANCELLED', 'NO_SHOW'].includes(current.status) ? current.cancelFeeVnd : current.totalVnd;
@@ -156,6 +172,10 @@ export class FinanceService {
       const current = await tx.booking.findUnique({ where: { id: b.id } });
       if (!current || !['CONFIRMED', 'CHECKED_IN'].includes(current.status))
         throw new ConflictException('Stay is closed; cannot add service.');
+      if (current.status === 'CONFIRMED' && isHoldPolicy(snapshot(current.paymentPolicySnapshot))) {
+        const payments = await tx.paymentTransaction.findMany({ where: { bookingId: current.id } });
+        if (arrivalState({ ...current, paidVnd: this.sums(payments).netReceived }).expired) throw new ConflictException('Arrival hold expired. Mark no-show or resolve the payment exception.');
+      }
       const service = await tx.extraService.findUnique({ where: { code: dto.serviceCode } });
       if (!service || !service.isActive)
         throw new NotFoundException('Service unavailable.');
@@ -182,6 +202,10 @@ export class FinanceService {
       const current = await tx.booking.findUniqueOrThrow({ where: { id: order.bookingId } });
       if (!['CONFIRMED', 'CHECKED_IN'].includes(current.status))
         throw new ConflictException('Stay is closed.');
+      if (current.status === 'CONFIRMED' && isHoldPolicy(snapshot(current.paymentPolicySnapshot))) {
+        const payments = await tx.paymentTransaction.findMany({ where: { bookingId: current.id } });
+        if (arrivalState({ ...current, paidVnd: this.sums(payments).netReceived }).expired) throw new ConflictException('Arrival hold expired. Mark no-show or resolve the payment exception.');
+      }
       const changed = await tx.serviceOrder.updateMany({ where: { id, status: 'REQUESTED' }, data: { status } });
       if (!changed.count)
         throw new ConflictException('Service order was already processed.');

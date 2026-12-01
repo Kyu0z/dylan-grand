@@ -98,13 +98,13 @@ export default function BookingPage() {
         setStage(s => s + 1);
         return;
       }
-      if (!quote || !accepted || !paymentChannel)
+      if (!quote || quote.paymentPolicy.version !== '1.3' || !accepted || !paymentChannel)
         return;
       const body = {
         ...payload(),
         ...Object.fromEntries(Object.entries(guest).map(([k, v]) => [k, v.trim()])),
         guaranteeMode: 'HOLD', paymentChoice: rate === 'NON_REFUNDABLE' ? 'FULL' : paymentChoice, paymentChannel, policyVersion: quote.paymentPolicy.version, acceptedLocale: locale,
-        acceptedTerms: true,
+        acceptedTerms: true, acceptedHoldPolicy: true,
         expectedTotalVnd: quote.totalVnd, expectedRateKey: quote.rateKey
       };
       const token = getCustomerToken();
@@ -380,8 +380,10 @@ export default function BookingPage() {
               {methods.data?.provider === 'MOCK' && <p className="eyebrow">MOCK · {tr('TEST ONLY — no real money', 'CHỈ KIỂM THỬ — không dùng tiền thật')}</p>}
               {rate === 'FLEXIBLE' && quote.paymentPolicy.requiredDepositVnd > 0 && quote.paymentPolicy.requiredDepositVnd < quote.totalVnd && <label className="flex flex-wrap items-center gap-3 border border-line p-4"><input type="radio" name="paymentChoice" checked={paymentChoice === 'DEPOSIT'} onChange={() => setPaymentChoice('DEPOSIT')} />{tr('First-night deposit', 'Cọc đêm đầu')} <strong className="ml-auto">{money(quote.paymentPolicy.requiredDepositVnd)}</strong></label>}
               <label className="flex flex-wrap items-center gap-3 border border-line p-4"><input type="radio" name="paymentChoice" checked={paymentChoice === 'FULL'} onChange={() => setPaymentChoice('FULL')} />{tr('Pay in full', 'Thanh toán toàn bộ')} <strong className="ml-auto">{money(quote.totalVnd)}</strong></label>
+              {quote.paymentPolicy.version !== '1.3' && <p role="alert">{tr('Booking terms are being updated. Refresh before continuing.', 'Điều khoản đặt phòng đang được cập nhật. Vui lòng tải lại trước khi tiếp tục.')}</p>}
               <p>{tr('Pay now', 'Thanh toán ngay')}: <strong>{money(paymentChoice === 'FULL' ? quote.totalVnd : quote.paymentPolicy.requiredDepositVnd)}</strong></p>
               <p>{quote.paymentPolicy.balanceDue === 'CHECK_OUT' ? tr('Due at check-out', 'Còn lại khi trả phòng') : tr('Due at check-in', 'Còn lại khi nhận phòng')}: {money(paymentChoice === 'FULL' ? 0 : quote.totalVnd - quote.paymentPolicy.requiredDepositVnd)}</p>
+              <p className="text-sm">{paymentChoice === 'FULL' || rate === 'NON_REFUNDABLE' ? tr('The room is guaranteed until scheduled check-out. If you do not arrive, the paid room charge is retained.', 'Phòng được giữ đến giờ trả phòng dự kiến. Nếu không đến, tiền phòng đã thanh toán được giữ lại.') : tr('The first-night deposit guarantees the room for up to 24 hours from scheduled check-in, no later than scheduled check-out. If you do not arrive, the deposit is retained.', 'Cọc đêm đầu giữ phòng tối đa 24 giờ kể từ giờ nhận phòng dự kiến, không quá giờ trả phòng. Nếu không đến, tiền cọc được giữ lại.')}</p>
               <fieldset className="grid gap-2"><legend className="field-label">{tr('Payment method', 'Phương thức thanh toán')}</legend>
                 {availablePaymentOptions.map(({ id, en, vi }) => <label key={id} className="flex items-center gap-3 border border-line p-4"><input type="radio" name="paymentChannel" checked={paymentChannel === id} onChange={() => setPaymentChannel(id)} />{tr(en, vi)}</label>)}
               </fieldset>
@@ -407,7 +409,7 @@ export default function BookingPage() {
             </button> : <Link className="btn-outline" href="/availability?stay=1">
               {tr('BACK TO ROOMS', 'QUAY LẠI PHÒNG')}
             </Link>}
-            <button className="btn-primary" type="submit" disabled={busy || (stage === 0 && !plans.data?.some(p => p.code === rate)) || (stage === 3 && (!accepted || !paymentChannel))}>
+            <button className="btn-primary" type="submit" disabled={busy || (stage === 0 && !plans.data?.some(p => p.code === rate)) || (stage === 3 && (!accepted || !paymentChannel || quote?.paymentPolicy.version !== '1.3'))}>
               {busy ? tr('PROCESSING…', 'ĐANG XỬ LÝ…') : stage === 3 ? tr('CONTINUE TO PAYMENT', 'TIẾP TỤC THANH TOÁN') : stage === 2 ? tr('GET QUOTE', 'LẤY BÁO GIÁ') : tr('CONTINUE', 'TIẾP TỤC')}
               <Arrow />
             </button>

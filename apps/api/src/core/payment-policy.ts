@@ -1,4 +1,4 @@
-export const POLICY_VERSION = '1.2';
+export const POLICY_VERSION = '1.3';
 // Keep VNPAYQR readable for orders created before the channel was retired.
 export type PaymentChannel = 'VNPAYQR' | 'VNBANK' | 'INTCARD';
 export const BOOKABLE_PAYMENT_CHANNELS = ['VNBANK', 'INTCARD'] as const;
@@ -16,6 +16,8 @@ export type PaymentPolicySnapshot = {
   checkOutAt: string;
   balanceDue: 'CHECK_IN' | 'CHECK_OUT';
   roomNightCumulativeVnd?: number[];
+  paymentChoice?: 'DEPOSIT' | 'FULL';
+  initialTotalVnd?: number;
 };
 export function netFirstNight(lines: { amountVnd: number }[], discount: number) {
   const total = lines.reduce((sum, line) => sum + line.amountVnd, 0);
@@ -36,14 +38,14 @@ export function paymentPolicy(input: { lines: { amountVnd: number }[]; discount:
   const deposit = input.rate === 'NON_REFUNDABLE' ? input.total : first;
   const checkIn = hotelInstant(input.checkIn, input.checkInTime);
   return {
-    version: POLICY_VERSION, locale: input.locale ?? 'en', firstNightAmountVnd: first, requiredDepositVnd: deposit, roomNightCumulativeVnd: cumulative,
+    version: POLICY_VERSION, paymentChoice: input.rate === 'NON_REFUNDABLE' || input.choice === 'FULL' || deposit === input.total ? 'FULL' : 'DEPOSIT', initialTotalVnd: input.total, locale: input.locale ?? 'en', firstNightAmountVnd: first, requiredDepositVnd: deposit, roomNightCumulativeVnd: cumulative,
     payNowVnd: input.choice === 'FULL' ? input.total : deposit,
     cancellationDeadlineAt: input.freeHours === null ? null : new Date(checkIn.valueOf() - input.freeHours * 3600_000).toISOString(),
     checkInAt: checkIn.toISOString(), checkOutAt: hotelInstant(input.checkOut, input.checkOutTime).toISOString(), balanceDue: input.rate === 'NON_REFUNDABLE' ? 'CHECK_IN' : 'CHECK_OUT'
   };
 }
 export function snapshot(value: unknown): PaymentPolicySnapshot | null {
-  if (!value || typeof value !== 'object' || !('version' in value) || !['1.0', '1.1', POLICY_VERSION].includes(String(value.version))) return null;
+  if (!value || typeof value !== 'object' || !('version' in value) || !['1.0', '1.1', '1.2', POLICY_VERSION].includes(String(value.version))) return null;
   return value as PaymentPolicySnapshot;
 }
 
@@ -51,6 +53,7 @@ export function snapshot(value: unknown): PaymentPolicySnapshot | null {
 // New Flexible bookings require only the agreed deposit at arrival.
 export function checkInRequiredVnd(policy: PaymentPolicySnapshot | null, totalVnd: number): number {
   if (!policy) return 0;
+  if (isHoldPolicy(policy)) return modernArrivalRequired(policy!, totalVnd);
   return policy.balanceDue === 'CHECK_OUT'
     ? Math.min(totalVnd, policy.requiredDepositVnd)
     : totalVnd;
@@ -68,9 +71,8 @@ export function netRoomNightTotals(lines: { amountVnd: number }[], discount: num
   });
 }
 
-// Exclusive upper bound for an agreed late arrival. An initial night is guaranteed;
-// further complete room nights require cleared net receipts. Extras do not buy nights.
-// A contacted guest is never automatically marked no-show; staff review remains necessary.
+// New reservations support only the initial first-night deposit or full room coverage.
+// Legacy snapshots retain their original cumulative-night arrival conditions.
 export function lateArrivalLimit(input: {
   ratePlan: string;
   paymentPolicySnapshot: unknown;
@@ -82,6 +84,10 @@ export function lateArrivalLimit(input: {
   const policy = snapshot(input.paymentPolicySnapshot);
   const start = policy ? new Date(policy.checkInAt) : hotelInstant(input.checkIn, '14:00');
   const end = policy ? new Date(policy.checkOutAt) : hotelInstant(input.checkOut, '12:00');
+  if (isHoldPolicy(policy)) {
+    const full = input.ratePlan === 'NON_REFUNDABLE' || policy!.paymentChoice === 'FULL';
+    return full ? end : noShowDeadline(start, end);
+  }
   // Preserve the conditions accepted by legacy bookings and v1.0 bookings.
   if (!policy || policy.version === '1.0') return end;
   if (input.ratePlan === 'NON_REFUNDABLE') return input.paidVnd >= input.totalVnd ? end : noShowDeadline(start, end);
@@ -94,4 +100,45 @@ export function lateArrivalLimit(input: {
 
 export function effectiveNoShowDeadline(base: Date, expected: Date | null): Date {
   return new Date(Math.max(base.valueOf(), expected?.valueOf() ?? base.valueOf()));
+}
+
+// New terms are isolated from previously accepted terms. Never infer them from the rate plan alone.
+export function isHoldPolicy(policy: PaymentPolicySnapshot | null): boolean {
+  return policy?.version === '1.3';
+}
+export type ArrivalInput = Parameters<typeof lateArrivalLimit>[0] & {
+  status: string; noShowDeadlineAt?: Date | null; expectedArrivalAt?: Date | null; lateArrivalNote?: string | null;
+};
+export function arrivalState(input: ArrivalInput, now = new Date()) {
+  const policy = snapshot(input.paymentPolicySnapshot);
+  const modern = isHoldPolicy(policy);
+  const start = policy ? new Date(policy.checkInAt) : hotelInstant(input.checkIn, '14:00');
+  const end = policy ? new Date(policy.checkOutAt) : hotelInstant(input.checkOut, '12:00');
+  const hold = lateArrivalLimit(input);
+  const deadline = modern ? hold : effectiveNoShowDeadline(input.noShowDeadlineAt ?? noShowDeadline(start, end), input.expectedArrivalAt ?? null);
+  const required = modern ? modernArrivalRequired(policy!, input.totalVnd) : checkInRequiredVnd(policy, input.totalVnd);
+  const paymentReviewRequired = modern && input.paidVnd < required;
+  const confirmed = input.status === 'CONFIRMED';
+  const eligible = confirmed && now >= deadline;
+  // Legacy contacted guests may still arrive within their originally accepted coverage.
+  const expired = confirmed && (modern ? eligible : Boolean(input.noShowDeadlineAt && now >= input.noShowDeadlineAt && !input.expectedArrivalAt && !input.lateArrivalNote || (input.expectedArrivalAt || input.lateArrivalNote) && now >= hold || now >= end));
+  return {
+    modern, holdUntil: hold, noShowEligibleAt: deadline, expired, paymentReviewRequired,
+    canNoShow: eligible && !paymentReviewRequired,
+    canCheckIn: confirmed && !expired && now >= start && now < end && now < hold && input.paidVnd >= required,
+    canCancel: ['PENDING', 'CONFIRMED'].includes(input.status) && (!modern || now < start),
+    requiredVnd: required, overdueMs: eligible ? now.valueOf() - deadline.valueOf() : 0
+  };
+}
+export function guaranteedRoomCharge(input: ArrivalInput & { roomTotalVnd: number; discountVnd: number }) {
+  const policy = snapshot(input.paymentPolicySnapshot);
+  const room = Math.max(0, input.roomTotalVnd - input.discountVnd);
+  const full = input.ratePlan === 'NON_REFUNDABLE' || policy?.paymentChoice === 'FULL';
+  return Math.min(room, Math.max(0, input.paidVnd), full ? room : policy?.firstNightAmountVnd ?? 0);
+}
+
+function modernArrivalRequired(policy: PaymentPolicySnapshot, totalVnd: number): number {
+  // Full-payment guests must have paid the agreed total, including booked extras.
+  // Legitimate cancellations of extras may lower the current obligation.
+  return Math.max(0, Math.min(totalVnd, policy.paymentChoice === 'FULL' ? policy.payNowVnd : policy.firstNightAmountVnd));
 }

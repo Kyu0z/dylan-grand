@@ -61,10 +61,13 @@ export type Availability = {
     nights: number;
   }[];
 };
-export type PaymentPolicy = { version: string; firstNightAmountVnd: number; requiredDepositVnd: number; payNowVnd: number; cancellationDeadlineAt: string | null; checkInAt: string; checkOutAt: string; balanceDue?: 'CHECK_IN' | 'CHECK_OUT' };
+export type PaymentPolicy = { version: string; firstNightAmountVnd: number; requiredDepositVnd: number; payNowVnd: number; cancellationDeadlineAt: string | null; checkInAt: string; checkOutAt: string; balanceDue?: 'CHECK_IN' | 'CHECK_OUT'; paymentChoice?: 'DEPOSIT' | 'FULL'; initialTotalVnd?: number };
 export type PaymentOrder = { id: string; provider: string; channel: string; status: string; amountVnd: number; expiresAt: string };
 export type BookingRecord = {
   paymentPolicy?: PaymentPolicy | null;
+  canCancel?: boolean;
+  holdPolicy?: boolean;
+  noShowEligibleAt?: string | null;
   paymentOrder?: PaymentOrder | null;
   noShowDeadlineAt?: string | null;
   expectedArrivalAt?: string | null;

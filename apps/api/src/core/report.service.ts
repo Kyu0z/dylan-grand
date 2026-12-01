@@ -27,12 +27,17 @@ export class ReportService {
     const days = (day(to).valueOf() - start) / 86_400_000;
     if (!Number.isInteger(days) || days < 1 || days > 366) throw new BadRequestException('Report period must span 1–366 days.');
     const dates = Array.from({ length: days }, (_, i) => new Date(start + i * 86_400_000));
-    const [rooms, bookings, blocks, payments] = await Promise.all([
+    const [rooms, bookings, blocks, payments, noShows] = await Promise.all([
       this.db.physicalRoom.findMany({ where: { sellable: true } }),
       this.db.booking.findMany({ where: { checkIn: { lt: day(to) }, checkOut: { gt: day(from) } }, include: { roomType: { select: { code: true } } } }),
       this.db.maintenanceBlock.findMany({ where: { startDate: { lt: day(to) }, endDate: { gt: day(from) } } }),
       this.db.paymentTransaction.findMany({ where: { createdAt: { gte: new Date(day(from).valueOf() - 7 * 3600_000), lt: new Date(day(to).valueOf() - 7 * 3600_000) } } }),
+      this.db.auditLog.findMany({ where: { entity: 'Booking', operation: 'MARK_NO_SHOW', createdAt: { gte: new Date(day(from).valueOf() - 7 * 3600_000), lt: new Date(day(to).valueOf() - 7 * 3600_000) } }, select: { detail: true } }),
     ]);
+    const noShowChargesVnd = noShows.reduce((sum, log) => {
+      const detail = log.detail as { feeVnd?: number } | null;
+      return sum + (typeof detail?.feeVnd === 'number' && Number.isSafeInteger(detail.feeVnd) ? detail.feeVnd : 0);
+    }, 0);
     let availableRoomNights = 0;
     for (const date of dates) {
       availableRoomNights += rooms.filter((room) => !blocks.some((block) => block.roomId === room.id && block.startDate <= date && date < block.endDate)).length;
@@ -50,11 +55,11 @@ export class ReportService {
     }
     const collectedVnd = payments.reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
     return {
-      from, to, availableRoomNights, soldNights, roomRevenueVnd, cashCollectedVnd: collectedVnd,
+      from, to, availableRoomNights, soldNights, roomRevenueVnd, cashCollectedVnd: collectedVnd, noShowChargesVnd,
       occupancyPercent: availableRoomNights ? Math.round(soldNights / availableRoomNights * 10000) / 100 : 0,
       adrVnd: soldNights ? Math.round(roomRevenueVnd / soldNights) : 0,
       revparVnd: availableRoomNights ? Math.round(roomRevenueVnd / availableRoomNights) : 0,
-      definition: 'Booked room-nights and gross booked room revenue before promotion discounts for selected stay dates, not recognized accounting revenue. Collected amount includes successful recorded online and manual payments less refunds by transaction date. Test transactions are not real revenue.',
+      definition: 'Booked room-nights and gross booked room revenue before promotion discounts for selected stay dates, not recognized accounting revenue. Collected amount includes successful recorded online and manual payments less refunds by transaction date. No-show assessed charges use the recorded no-show action date and are not additional cash receipts. Test transactions are not real revenue.',
     };
   }
 }

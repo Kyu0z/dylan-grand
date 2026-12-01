@@ -1,6 +1,17 @@
 // Stable server messages are translated at render time, so existing toasts react
 // to language changes. Unknown future messages stay readable in their original language.
 const viMessages: Record<string, string> = {
+  "Remaining balance is due at check-out. Additional pre-arrival payments are not accepted.": "Số dư thu khi trả phòng. Không thu thêm trước khi nhận phòng.",
+  "Resolve the exact outstanding initial payment before arrival.": "Đối soát đúng khoản thanh toán ban đầu còn thiếu trước khi nhận phòng.",
+  "Cancellation is closed after scheduled check-in.": "Đã hết hạn hủy đặt phòng từ giờ nhận phòng dự kiến.",
+  "No-show requires staff confirmation.": "Chỉ nhân viên được xác nhận khách không đến.",
+  "Arrival hold expired. Mark no-show or resolve the payment exception.": "Đã hết hạn giữ phòng. Xác nhận không đến hoặc đối soát ngoại lệ thanh toán.",
+  "Expected arrival must be before the guaranteed room hold expires.": "Giờ đến dự kiến phải trước khi hết hạn giữ phòng.",
+  "No-show charge changed. Review the reservation again.": "Khoản phải thu khi không đến đã thay đổi. Vui lòng kiểm tra lại đặt phòng.",
+  "Extension quote changed. Please review a new quote.": "Báo giá gia hạn đã thay đổi. Vui lòng lấy báo giá mới.",
+  "Guest agreement is required.": "Cần xác nhận khách đồng ý với báo giá.",
+  "New check-out must be after today.": "Ngày trả phòng mới phải sau hôm nay.",
+
   "Expected arrival exceeds paid room-night coverage. Collect additional payment first.": "Giờ đến vượt quá số đêm đã thanh toán. Vui lòng thu thêm tiền trước.",
   "Late-arrival payment coverage has expired. Review the reservation.": "Đã hết hạn giữ phòng theo khoản đã thanh toán. Vui lòng kiểm tra đặt phòng.",
   "Online payment and current booking terms are required.": "Yêu cầu thanh toán trực tuyến và chấp nhận điều khoản hiện hành.",

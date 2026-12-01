@@ -355,6 +355,9 @@ export class CustomerBookingDto extends SearchDatesDto {
   @IsOptional()
   @IsString()
   policyVersion?: string;
+  @IsOptional()
+  @IsBoolean()
+  acceptedHoldPolicy?: boolean;
   @ApiPropertyOptional({ example: 'WELCOME10' })
   @IsOptional()
   @Matches(/^[A-Z0-9_-]{3,32}$/)
@@ -395,16 +398,32 @@ export class AssignRoomDto {
   reason!: string;
 }
 export class NoShowDto {
+  @ApiPropertyOptional({ description: 'Charge displayed in the staff confirmation.' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedChargeVnd?: number;
+  @IsOptional()
+  @IsInt()
+  expectedPaidVnd?: number;
   @ApiProperty({ example: 'Guest did not arrive before cutoff' })
   @IsString()
   @MinLength(3)
   @MaxLength(300)
   reason!: string;
 }
-export class ExtendStayDto {
+export class ExtendStayQuoteDto {
   @ApiProperty({ example: '2026-12-08' })
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   checkOut!: string;
+}
+export class ExtendStayDto extends ExtendStayQuoteDto {
+  @ApiProperty({ description: 'Quote key returned by the extension preview.' })
+  @Matches(/^[a-f0-9]{64}$/)
+  expectedQuoteKey!: string;
+  @ApiProperty({ description: 'Guest has accepted the quoted charges.' })
+  @IsBoolean()
+  guestAgreed!: boolean;
 }
 export class ManualPaymentDto {
   @ApiProperty({ example: 1000000 })

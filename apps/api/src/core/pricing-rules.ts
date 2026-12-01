@@ -1,5 +1,5 @@
 export type PlanCode = 'FLEXIBLE' | 'NON_REFUNDABLE';
-export type FeeRule = 'FIRST_NIGHT' | 'FULL' | 'NONE';
+export type FeeRule = 'FIRST_NIGHT' | 'FULL' | 'NONE' | 'GUARANTEED_NIGHTS';
 export type Policy = {
   code: PlanCode;
   discountPercent: number;
@@ -9,10 +9,10 @@ export type Policy = {
   active: boolean;
 };
 export function defaultPolicy(code: PlanCode): Policy {
-  return { code, discountPercent: code === 'FLEXIBLE' ? 0 : 10, freeCancellationHours: code === 'FLEXIBLE' ? 48 : null, lateFee: code === 'FLEXIBLE' ? 'FIRST_NIGHT' : 'FULL', noShowFee: code === 'FLEXIBLE' ? 'FIRST_NIGHT' : 'FULL', active: true };
+  return { code, discountPercent: code === 'FLEXIBLE' ? 0 : 10, freeCancellationHours: code === 'FLEXIBLE' ? 48 : null, lateFee: code === 'FLEXIBLE' ? 'FIRST_NIGHT' : 'FULL', noShowFee: code === 'FLEXIBLE' ? 'GUARANTEED_NIGHTS' : 'FULL', active: true };
 }
 export function bookedPolicy(code: PlanCode, snapshot: unknown): Policy {
-  return snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) ? snapshot as Policy : defaultPolicy(code);
+  return snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) ? snapshot as Policy : { ...defaultPolicy(code), noShowFee: code === 'FLEXIBLE' ? 'FIRST_NIGHT' : 'FULL' };
 }
 export function resolveNight(date: Date, base: number, weekend: {
   enabled: boolean;

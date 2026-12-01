@@ -69,11 +69,24 @@ test('reservation pagination preserves filter precedence, parameterized search, 
 });
 test('front desk paginates selected tab while KPI counts cover all four tabs', async () => {
   const counts = [];
-  const tx = { booking: { count: async ({ where }) => { counts.push(where); return 12; }, findMany: async ({ where, skip, take }) => { assert.equal(where.status, 'CHECKED_IN'); assert.equal(skip, 5); assert.equal(take, 5); return [booking('a', 'CHECKED_IN')]; } } };
+  const tx = { booking: { count: async ({ where }) => { counts.push(where); return 12; }, findMany: async ({ where, skip, take }) => { if (where.status === 'CONFIRMED') return []; assert.equal(where.status, 'CHECKED_IN'); assert.equal(skip, 5); assert.equal(take, 5); return [booking('a', 'CHECKED_IN')]; } } };
   const service = new BookingService({ $transaction: async fn => fn(tx) });
   service.expirePendingHolds = async () => { };
   const result = await service.pagedFrontDesk({ page: 2, pageSize: 5 }, 'inHouse');
-  assert.deepEqual(result.counts, { arrivals: 12, upcoming: 12, inHouse: 12, departures: 12 });
+  assert.deepEqual(result.counts, { arrivals: 12, upcoming: 12, inHouse: 12, departures: 12, awaitingNoShow: 0 });
   assert.equal(counts.length, 4); assert.equal(result.pagination.totalItems, 12);
   await assert.rejects(() => service.pagedFrontDesk({ page: 1, pageSize: 5 }, '__proto__'));
+});
+test('arrivals sort expired holds before pagination and KPI remains unfiltered', async () => {
+  const p = load('core/payment-policy.ts');
+  const now = Date.now();
+  const make = (id, expired) => ({ ...booking(id), guest: { name: id }, room: { number: '101' }, ratePlan: 'FLEXIBLE', paymentPolicySnapshot: { version: p.POLICY_VERSION, paymentChoice: 'DEPOSIT', firstNightAmountVnd: 30, payNowVnd: 30, requiredDepositVnd: 30, initialTotalVnd: 100, balanceDue: 'CHECK_OUT', checkInAt: new Date(now - (expired ? 48 : 1) * 3600000).toISOString(), checkOutAt: new Date(now + 96 * 3600000).toISOString() } });
+  const arrivals = [make('normal', false), ...Array.from({ length: 6 }, (_, i) => make(`expired-${i}`, true))];
+  const tx = { booking: { count: async () => arrivals.length, findMany: async () => arrivals } };
+  const service = new BookingService({ $transaction: async fn => fn(tx) });
+  service.expirePendingHolds = async () => {};
+  const result = await service.pagedFrontDesk({ page: 1, pageSize: 5 }, 'arrivals');
+  assert.equal(result.counts.awaitingNoShow, 6); assert.equal(result.pagination.totalItems, 7); assert.ok(result.items.every(row => row.arrival.canNoShow));
+  const searched = await service.pagedFrontDesk({ page: 1, pageSize: 5 }, 'arrivals', 'normal');
+  assert.equal(searched.counts.awaitingNoShow, 6); assert.equal(searched.pagination.totalItems, 1); assert.equal(searched.items[0].id, 'normal');
 });

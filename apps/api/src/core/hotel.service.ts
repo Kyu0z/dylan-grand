@@ -273,9 +273,9 @@ export class HotelService {
     if (!snapshot && !policy.active) throw new BadRequestException('Rate plan unavailable.');
     const overrides = new Map(daily.map((item) => [item.date.toISOString().slice(0, 10), item.amountVnd]));
     const lines = dates.map((date) => {
-      const { raw } = resolveNight(date, type.baseRateVnd, weekend, overrides.get(date.toISOString().slice(0, 10)));
+      const { raw, source } = resolveNight(date, type.baseRateVnd, weekend, overrides.get(date.toISOString().slice(0, 10)));
       assertVnd(raw);
-      return { date: date.toISOString().slice(0, 10), amountVnd: planAmount(raw, policy) };
+      return { date: date.toISOString().slice(0, 10), amountVnd: planAmount(raw, policy), source };
     });
     const totalVnd = lines.reduce((sum, line) => sum + line.amountVnd, 0);
     assertVnd(totalVnd);

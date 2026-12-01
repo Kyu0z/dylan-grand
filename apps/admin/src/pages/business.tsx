@@ -1,8 +1,11 @@
 import { LoadingRegion, Skeleton } from '../components/skeleton';
 import { mergePricingRates } from '../lib/pricing-table';
 import { displayPickerValue, hotelNow, nextPickerValue } from '../lib/date-picker';
-import { useState, type ReactNode } from 'react';
-import { Badge, Button, Card, IconAction, Metric, Modal, NativeSelect, PageHeader, SearchBox, TablePaginationScope, TextInput } from '../components/ui';
+import { useEffect, useState, type ReactNode } from 'react';
+import { LedgerPagination } from '../components/ledger-pagination';
+import { ExtendStayDialog } from './extend-stay-dialog';
+import { FrontDeskDetail, FrontDeskGuest, NoShowDialog, type FrontDeskTab } from './front-desk-detail';
+import { Badge, Button, Card, Icon, IconAction, Metric, Modal, NativeSelect, PageHeader, SearchBox, TablePaginationScope, TextInput } from '../components/ui';
 import { useAdminAuth } from '../lib/admin-auth';
 import { L, nav, type Localized } from '../lib/domain';
 import { useLocale } from '../lib/locale';
@@ -252,7 +255,7 @@ function Pricing() {
   // Keep legacy overrides accessible in the same table through their existing API.
   const rateRows = mergePricingRates(rows(d.data?.specialRates), rows(d.data?.dailyRates), types);
   const rateName = (r: Row) => r.legacyDaily ? o.t(L('Daily rate', 'Giá theo ngày')) : str(r.name);
-  const feeOptions = [{ value: 'FIRST_NIGHT', label: L('First night', 'Đêm đầu') }, { value: 'FULL', label: L('Full room charge', 'Toàn bộ tiền phòng') }, { value: 'NONE', label: L('No fee', 'Không tính phí') }];
+  const feeOptions = [{ value: 'GUARANTEED_NIGHTS', label: L('Guaranteed room nights', 'Các đêm phòng được đảm bảo') }, { value: 'FIRST_NIGHT', label: L('First night', 'Đêm đầu') }, { value: 'FULL', label: L('Full room charge', 'Toàn bộ tiền phòng') }, { value: 'NONE', label: L('No fee', 'Không tính phí') }];
   const feeLabel = (value: unknown) => o.t(feeOptions.find(x => x.value === value)?.label ?? L('Unknown', 'Không xác định'));
   const editWeekend = () => o.action(L('Weekend pricing', 'Giá cuối tuần'), '/admin/pricing/weekend', 'PUT', [
     field('enabled', 'Enabled · Saturday and Sunday', 'Áp dụng · Thứ Bảy và Chủ nhật', { kind: 'check', required: false, initial: Boolean(weekend.enabled) }),
@@ -387,7 +390,7 @@ function Reservations() {
     <Act label={L('Details', 'Chi tiết')} onClick={() => setDetail(rcode(r))} />
     {r.status === 'PENDING' && !r.paymentOrder && <Act label={L('Confirm hold', 'Xác nhận giữ chỗ')} onClick={() => o.action(L('Confirm reservation', 'Xác nhận đặt phòng'), `/admin/reservations/${pathId(r.code)}/confirm`, 'POST', [], undefined, L('Confirm only after verifying the guarantee.', 'Chỉ xác nhận sau khi kiểm tra bảo đảm.'))} />}
     {o.manager && r.status === 'CONFIRMED' && <Act danger label={L('Hotel cancellation', 'Khách sạn hủy')} onClick={() => o.action(L('Cancel on behalf of hotel', 'Hủy do khách sạn'), `/admin/reservations/${pathId(r.code)}/hotel-cancel`, 'POST', [reason], undefined, L('Waive all cancellation charges; any received payment becomes refundable.', 'Miễn toàn bộ phí hủy; khoản đã thu cần được hoàn lại.'), true)} />}
-    {['PENDING', 'CONFIRMED'].includes(str(r.status)) && <Act danger label={L('Cancel', 'Hủy')} onClick={() => o.action(L('Cancel reservation', 'Hủy đặt phòng'), `/admin/reservations/${pathId(r.code)}/cancel`, 'POST', [reason], undefined, L('Cancellation fees are calculated by the server. Refunds are separate.', 'Phí hủy do máy chủ tính. Hoàn tiền là giao dịch riêng.'), true)} />}
+    {['PENDING', 'CONFIRMED'].includes(str(r.status)) && r.canCancel !== false && <Act danger label={L('Cancel', 'Hủy')} onClick={() => o.action(L('Cancel reservation', 'Hủy đặt phòng'), `/admin/reservations/${pathId(r.code)}/cancel`, 'POST', [reason], undefined, L('Cancellation fees are calculated by the server. Refunds are separate.', 'Phí hủy do máy chủ tính. Hoàn tiền là giao dịch riêng.'), true)} />}
   </RowActions>;
   return <Frame path="/reservations" reload={() => { d.reload(); types.reload(); plans.reload(); }} action={<Button icon="plus" disabled={!types.data?.length || !plans.data?.length} onClick={create}>
     {o.t(L('New reservation', 'Tạo đặt phòng'))}
@@ -432,73 +435,88 @@ function Reservations() {
   </Frame>;
 }
 function FrontDesk() {
-  const [tab, setTab] = useState('arrivals');
-  const d = usePagedData('/admin/front-desk', { tab });
-  const o = useOps(d.reload);
-  const act = (r: Row) => {
+  const [tab, setTab] = useState<FrontDeskTab>('arrivals');
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState('');
+  const [extension, setExtension] = useState<Row | null>(null);
+  const [noShow, setNoShow] = useState<Row | null>(null);
+  const [clock, setClock] = useState(Date.now);
+  const debouncedSearch = useDebouncedText(search);
+  const d = usePagedData('/admin/front-desk', { tab, search: debouncedSearch });
+  const row = d.items.find(item => rcode(item) === selected) ?? d.items[0];
+  const code = row ? rcode(row) : '';
+  const detail = useData<Row>(code ? `/admin/front-desk/reservations/${pathId(code)}` : null);
+  const reload = () => { d.reload(); detail.reload(); };
+  const o = useOps(reload);
+  useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  // Re-fetch at the next eligibility boundary and periodically refresh global KPI counts.
+  useEffect(() => {
+    const deadlines = d.items.flatMap(item => {
+      const state = obj(item.arrival);
+      const values = [state.noShowEligibleAt, obj(item.paymentPolicySnapshot).checkInAt];
+      return values.map(value => Date.parse(str(value))).filter(value => value > Date.now());
+    });
+    const delay = Math.min(60_000, ...deadlines.map(value => Math.max(1000, value - Date.now() + 100)));
+    if (extension || noShow || o.dialog) return;
+    const timer = window.setTimeout(() => { d.reload(); detail.reload(); }, delay);
+    return () => window.clearTimeout(timer);
+  }, [d.data, d.reload, detail.reload, extension, noShow, Boolean(o.dialog)]);
+  const tabs: { key: FrontDeskTab; label: Localized; icon: string }[] = [
+    { key: 'arrivals', label: L('Arrivals', 'Khách đến'), icon: 'key' },
+    { key: 'upcoming', label: L('Upcoming arrivals', 'Khách sắp đến'), icon: 'calendar' },
+    { key: 'inHouse', label: L('In-house', 'Đang lưu trú'), icon: 'bed' },
+    { key: 'departures', label: L('Departures', 'Khách đi'), icon: 'door' },
+  ];
+  const switchTab = (next: FrontDeskTab) => { setTab(next); setSelected(''); setSearch(''); };
+  const act = (r: Row, operation: string) => {
     const base = `/admin/front-desk/reservations/${pathId(r.code)}`;
+    if (operation === 'extend') { setExtension(r); return; }
+    if (operation === 'assign') { o.action(L('Assign physical room', 'Gán phòng vật lý'), `${base}/assign-room`, 'POST', [field('roomNumber', 'Inspected room number', 'Số phòng đã kiểm tra', { initial: str(obj(r.room).number) }), reason]); return; }
+    if (operation === 'check-in') { o.action(L('Check in guest', 'Nhận phòng cho khách'), `${base}/check-in`, 'POST', [], undefined, L('Verify the guest identity and room readiness before confirming.', 'Kiểm tra danh tính khách và tình trạng phòng trước khi xác nhận.')); return; }
+    if (operation === 'check-out') { o.action(L('Check out guest', 'Trả phòng cho khách'), `${base}/check-out`, 'POST', [], undefined, L('Settle the folio and all service orders first.', 'Hoàn tất công nợ và tất cả yêu cầu dịch vụ trước.')); return; }
+    if (operation === 'no-show') { setNoShow(r); return; }
     const limit = Date.parse(str(r.lateArrivalLimitAt));
     const latest = Number.isFinite(limit) ? hotelNow(new Date(limit - 60_000)) : undefined;
     const start = Date.parse(str(obj(r.paymentPolicySnapshot).checkInAt));
     const earliest = hotelNow(new Date(Math.max(Date.now() + 60_000, Number.isFinite(start) ? start : 0)));
-    const lateArrivalAvailable = !latest || earliest <= latest;
-    const needsReview = (r.expectedArrivalAt && Date.parse(str(r.expectedArrivalAt)) <= Date.now()) || (r.lateArrivalNote && !r.expectedArrivalAt);
-    const policy = obj(r.paymentPolicySnapshot);
-    const checkoutBalance = policy.balanceDue === 'CHECK_OUT';
-    const requiredAtArrival = r.checkInRequiredVnd != null ? num(r.checkInRequiredVnd) : r.paymentPolicySnapshot ? num(r.totalVnd) : 0;
-    const arrivalShortfall = Math.max(0, requiredAtArrival - num(r.paidVnd));
     const arrivalChoices = [
       { value: 'CONTACT', label: L('Arrival time not confirmed', 'Chưa thống nhất giờ đến') },
-      ...(lateArrivalAvailable ? [{ value: 'AGREED', label: L('Agreed late arrival', 'Đã thống nhất giờ đến muộn') }] : []),
+      ...(!latest || earliest <= latest ? [{ value: 'AGREED', label: L('Agreed late arrival', 'Đã thống nhất giờ đến muộn') }] : []),
     ];
-    const arrivalFields = [
-      field('arrivalMode', 'Arrival status', 'Tình trạng giờ đến', { kind: 'select', initial: 'CONTACT', choices: arrivalChoices }),
-      field('expectedArrivalAt', 'Expected arrival (UTC+7)', 'Dự kiến đến (UTC+7)', { kind: 'datetime-local', minDate: earliest, maxDate: latest, visibleWhen: { key: 'arrivalMode', value: 'AGREED' } }),
-      field('contactMethod', 'Contact method', 'Hình thức liên hệ', { kind: 'select', choices: [{ value: 'PHONE', label: L('Phone', 'Điện thoại') }, { value: 'EMAIL', label: L('Email', 'Email') }, { value: 'OTHER', label: L('Other', 'Khác') }], initial: 'PHONE' }),
-      reason,
-    ];
-    return <RowActions>
-      <Act label={L('Assign / transfer', 'Gán / chuyển phòng')} onClick={() => o.action(L('Assign physical room', 'Gán phòng vật lý'), `${base}/assign-room`, 'POST', [field('roomNumber', 'Inspected room number', 'Số phòng đã kiểm tra', { initial: str(obj(r.room).number) }), reason])} />
-      {r.status === 'CONFIRMED' ? <>
-        {arrivalShortfall > 0 && <span className="arrival-review-note">{o.t(checkoutBalance ? L('Collect required deposit before check-in', 'Thu đủ cọc trước nhận phòng') : L('Collect balance before arrival', 'Thu số dư trước nhận phòng'))}: <Cash value={arrivalShortfall} /></span>}
-        {checkoutBalance && num(r.balanceVnd) > 0 && <span>{o.t(L('Balance due at check-out', 'Số dư phải thu khi trả phòng'))}: <Cash value={r.balanceVnd} /></span>}
-        {date(r.checkIn) <= today() && (!Number.isFinite(start) || start <= Date.now()) && (!Number.isFinite(limit) || Date.now() < limit) && (!r.paymentPolicySnapshot || arrivalShortfall === 0) && <Act label={L('Check in', 'Nhận phòng')} onClick={() => o.action(L('Check in guest', 'Nhận phòng cho khách'), `${base}/check-in`, 'POST', [], undefined, L('Verify the guest identity and inspected room before confirming.', 'Kiểm tra danh tính khách và phòng đã kiểm tra trước khi xác nhận.'))} />}
-        {needsReview ? <span className="arrival-review-note">{o.t(L('Arrival review required', 'Cần kiểm tra giờ đến'))}</span> : null}
-        {!lateArrivalAvailable && <span>{o.t(L('Arrival coverage ended; review or collect additional payment.', 'Đã hết hạn giữ phòng; kiểm tra hoặc thu bổ sung.'))}</span>}
-        <Act label={L('Arrival update', 'Cập nhật giờ đến')} onClick={() => o.open({
-          title: L('Arrival update', 'Cập nhật giờ đến'),
-          fields: arrivalFields,
-          detail: L(
-            `Record contact without changing any previously agreed arrival, or agree a new arrival time. Latest selectable time: ${latest ? displayPickerValue(latest, true) : 'before check-out'}. Additional paid nights may extend coverage. Missed arrivals require staff review.`,
-            `Ghi nhận liên hệ mà không thay đổi giờ đến đã hẹn, hoặc thống nhất giờ đến mới. Giờ muộn nhất: ${latest ? displayPickerValue(latest, true) : 'trước giờ trả phòng'}. Thu thêm tiền để gia hạn giữ phòng nếu cần. Lễ tân phải kiểm tra khi khách lỡ hẹn.`,
-          ),
-          confirmLabel: L('Save arrival update', 'Lưu cập nhật giờ đến'),
-          run: v => o.api(`${base}/late-arrival`, {
-            method: 'POST',
-            body: {
-              contactMethod: v.contactMethod,
-              reason: v.reason,
-              ...(v.arrivalMode === 'AGREED' ? { expectedArrivalAt: new Date(`${v.expectedArrivalAt}+07:00`).toISOString() } : {}),
-            },
-          }),
-        })} />
-        {(r.noShowDeadlineAt ? Date.parse(str(r.noShowDeadlineAt)) <= Date.now() : date(r.checkIn) < today()) && (!r.expectedArrivalAt || Date.parse(str(r.expectedArrivalAt)) <= Date.now()) && <Act danger label={L('No-show', 'Không đến')} onClick={() => o.action(L('Record no-show', 'Ghi nhận không đến'), `${base}/no-show`, 'POST', [reason], undefined, L('Only after the cutoff. Fees and inventory release are handled by the server.', 'Chỉ sau hạn đến. Máy chủ tính phí và giải phóng phòng.'), true)} />}
-      </> : <Act label={L('Check out', 'Trả phòng')} onClick={() => o.action(L('Check out guest', 'Trả phòng cho khách'), `${base}/check-out`, 'POST', [], undefined, L('Settle the folio and all service orders first.', 'Hoàn tất công nợ và tất cả yêu cầu dịch vụ trước.'))} />}
-      {(r.status === 'CHECKED_IN' || !r.paymentPolicySnapshot) && <Act label={L('Extend stay', 'Gia hạn')} onClick={() => o.action(L('Extend stay', 'Gia hạn lưu trú'), `${base}/extend`, 'POST', [field('checkOut', 'New check-out', 'Ngày trả phòng mới', { kind: 'date', initial: plusDays(date(r.checkOut), 1) })])} />}
-    </RowActions>;
+    o.open({
+      title: L('Arrival update', 'Cập nhật giờ đến'), fields: [
+        field('arrivalMode', 'Arrival status', 'Tình trạng giờ đến', { kind: 'select', initial: 'CONTACT', choices: arrivalChoices }),
+        field('expectedArrivalAt', 'Expected arrival (UTC+7)', 'Dự kiến đến (UTC+7)', { kind: 'datetime-local', minDate: earliest, maxDate: latest, visibleWhen: { key: 'arrivalMode', value: 'AGREED' } }),
+        field('contactMethod', 'Contact method', 'Hình thức liên hệ', { kind: 'select', choices: [{ value: 'PHONE', label: L('Phone', 'Điện thoại') }, { value: 'EMAIL', label: L('Email', 'Email') }, { value: 'OTHER', label: L('Other', 'Khác') }], initial: 'PHONE' }), reason,
+      ], detail: L('Record guest contact or agree an arrival time before the room hold expires. Recording contact does not extend the guaranteed room hold.', 'Ghi nhận liên hệ hoặc thống nhất giờ đến trước khi hết hạn giữ phòng. Ghi nhận liên hệ không kéo dài thời hạn giữ phòng.'), confirmLabel: L('Save arrival update', 'Lưu cập nhật giờ đến'), run: v => o.api(`${base}/late-arrival`, { method: 'POST', body: { contactMethod: v.contactMethod, reason: v.reason, ...(v.arrivalMode === 'AGREED' ? { expectedArrivalAt: new Date(`${v.expectedArrivalAt}+07:00`).toISOString() } : {}) } })
+    });
   };
-  return <Frame path="/front-desk" reload={d.reload}>
-    <div className="metric-grid three">
-      {[['arrivals', 'Arrivals / overdue', 'Khách đến / quá hạn'], ['inHouse', 'In-house', 'Đang lưu trú'], ['departures', 'Departures / overdue', 'Khách đi / quá hạn']].map(([key, en, vi]) => <Metric key={key} label={o.t(L(en, vi))} value={d.loading ? <Skeleton className="skeleton-value" /> : d.data?.counts?.[key] ?? '—'} icon="key" />)}
+  return <Frame path="/front-desk" reload={reload}>
+    <div className="fd-master-metrics">
+      {tabs.map(item => <button key={item.key} type="button" className="fd-master-metric" aria-pressed={tab === item.key} onClick={() => switchTab(item.key)}>
+        <span><Icon name={item.icon} size={18} />{o.t(item.label)}</span>
+        <strong>{d.loading ? <Skeleton width="36px" /> : d.data?.counts?.[item.key] ?? '—'}</strong>
+        {item.key === 'arrivals' && !!d.data?.counts?.awaitingNoShow && <small className="fd-danger">{d.data.counts.awaitingNoShow} {o.t(L('awaiting no-show', 'chờ xác nhận không đến'))}</small>}
+      </button>)}
     </div>
-    <Card>
-      <div className="compact-tabs front-desk-tabs">
-        {[['arrivals', 'Arrivals', 'Khách đến'], ['upcoming', 'Upcoming arrivals', 'Khách sắp đến'], ['inHouse', 'In-house', 'Đang lưu trú'], ['departures', 'Departures', 'Khách đi']].map(([key, en, vi]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
-          {o.t(L(en, vi))}
-        </button>)}
+    <Card className="fd-master-card">
+      <div className="compact-tabs front-desk-tabs fd-master-tabs">{tabs.map(item => <button type="button" key={item.key} aria-pressed={tab === item.key} onClick={() => switchTab(item.key)}>{o.t(item.label)}</button>)}</div>
+      <div className="fd-master-layout">
+        <section className="fd-master-list" aria-label={o.t(L('Guest list', 'Danh sách khách'))}>
+          <h3>{o.t(L('Guest list', 'Danh sách khách'))}</h3>
+          <SearchBox value={search} onChange={value => { setSearch(value); setSelected(''); }} placeholder={o.t(L('Search reference, guest or room', 'Tìm mã đặt, khách hoặc phòng'))} />
+          <div className="fd-master-scroll">
+            {d.loading ? Array.from({ length: Math.min(5, d.pageSize) }, (_, i) => <div key={i} className="fd-guest-card"><Skeleton width="60%" /><Skeleton /><Skeleton width="70%" /></div>) : d.failed ? <Button variant="secondary" onClick={d.reload}>{o.t(L('Unable to load. Retry', 'Không tải được. Thử lại'))}</Button> : d.items.length ? d.items.map(item => <FrontDeskGuest key={rcode(item)} booking={item} active={code === rcode(item)} tab={tab} clock={clock} onSelect={() => setSelected(rcode(item))} />) : <p className="field-help">{o.t(L('No reservations found.', 'Không có đặt phòng.'))}</p>}
+          </div>
+          <LedgerPagination {...d.pagination} />
+        </section>
+        <section className="fd-master-detail" aria-label={o.t(L('Selected reservation', 'Đặt phòng đang chọn'))}>
+          {detail.loading || d.loading ? <div className="skeleton-stack"><Skeleton width="55%" /><Skeleton /><Skeleton /><Skeleton width="75%" /></div> : detail.failed ? <Button variant="secondary" onClick={detail.reload}>{o.t(L('Unable to load details. Retry', 'Không tải được chi tiết. Thử lại'))}</Button> : detail.data && code && rcode(detail.data) === code ? <FrontDeskDetail booking={detail.data} tab={tab} clock={clock} onAction={operation => act(detail.data!, operation)} /> : <p className="field-help">{o.t(L('Select a reservation to view its details.', 'Chọn một đặt phòng để xem chi tiết.'))}</p>}
+        </section>
       </div>
-      <DataState {...d}><Table pinnedFirst data={d.items} pagination={d.pagination} columns={[...bookingCols, dateTimeCol('noShowDeadlineAt', 'Arrival deadline', 'Hạn nhận phòng'), dateTimeCol('expectedArrivalAt', 'Late arrival', 'Dự kiến đến'), dateTimeCol('lateArrivalLimitAt', 'Hold limit (exclusive)', 'Giới hạn giữ phòng'), col('lateArrivalNote', 'Contact note', 'Ghi chú liên hệ'), col('actions', 'Actions', 'Thao tác', act)]} /></DataState>
     </Card>
+    {noShow && <NoShowDialog booking={noShow} onClose={() => setNoShow(null)} onDone={() => { setNoShow(null); reload(); }} />}
+    {extension && <ExtendStayDialog booking={extension} onClose={() => setExtension(null)} onDone={() => { setExtension(null); reload(); }} />}
     {o.dialog}
   </Frame>;
 }
@@ -510,7 +528,7 @@ function Payments() {
   const ledger = usePagedData('/admin/payments');
   const bookings = useData<Row[]>('/admin/reservations');
   const services = useData<Row[]>('/admin/promotions/services');
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
   const folio = useData<Row>(code ? `/admin/payments/reservations/${pathId(code)}/folio` : null);
   const o = useOps(() => {
     ledger.reload();
@@ -523,7 +541,7 @@ function Payments() {
   const base = `/admin/payments/reservations/${pathId(code)}`;
   const serviceBase = '/admin/promotions';
   const payment = (refund: boolean) => o.action(refund ? L('Record refund', 'Ghi nhận hoàn tiền') : L('Record payment', 'Ghi nhận thu tiền'), `${base}/${refund ? 'manual-refund' : 'manual-payment'}`, 'POST', [
-    { ...amountField, initial: Math.abs(num(b?.balanceVnd)) },
+    { ...amountField, initial: !refund && num(b?.initialPaymentShortfallVnd) > 0 ? num(b?.initialPaymentShortfallVnd) : Math.abs(num(b?.balanceVnd)) },
     field('method', 'Method', 'Phương thức', { kind: 'select', choices: options(['CASH', 'BANK_TRANSFER']), initial: 'CASH' }),
     field('reference', 'Bank reference (required for transfer)', 'Mã giao dịch (bắt buộc khi chuyển khoản)', { required: false, maxLength: 120 }),
     field('note', 'Note', 'Ghi chú', { required: false, maxLength: 300 }),
@@ -553,15 +571,16 @@ function Payments() {
             <Metric label={o.t(L('Net received', 'Đã thu ròng'))} value={<Cash value={b.netReceived} />} />
             <Metric label={o.t(L('Balance', 'Còn phải thu'))} value={<Cash value={b.balanceVnd} />} />
           </div>
+          {b.arrivalPaymentLocked === true && num(b.balanceVnd) > 0 && <p className="field-help">{o.t(b.arrivalMutationLocked === true ? L('Arrival hold expired. Review the reservation in Front Desk.', 'Đã hết hạn giữ phòng. Kiểm tra đặt phòng tại Lễ tân.') : L('Remaining balance is due at check-out.', 'Số dư được thu khi trả phòng.'))}</p>}
           <RowActions>
-            {num(b.balanceVnd) > 0 && b.bookingStatus !== 'EXPIRED' && !(b.bookingStatus === 'PENDING' && b.paymentOrder) && <Act label={L('Record payment', 'Ghi nhận thu tiền')} onClick={() => payment(false)} />}
+            {num(b.balanceVnd) > 0 && b.arrivalPaymentLocked !== true && b.bookingStatus !== 'EXPIRED' && !(b.bookingStatus === 'PENDING' && b.paymentOrder) && <Act label={L('Record payment', 'Ghi nhận thu tiền')} onClick={() => payment(false)} />}
             {o.manager && num(b.balanceVnd) < 0 && !b.paymentOrder && <Act label={L('Record refund', 'Ghi nhận hoàn tiền')} onClick={() => payment(true)} />}
             {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'VNPAY' && <Act label={L('Approve VNPAY refund', 'Duyệt hoàn tiền VNPAY')} onClick={() => o.action(L('Approve sandbox refund', 'Duyệt hoàn tiền Sandbox'), `${base}/vnpay-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Unknown results must be reconciled before retrying.', 'Kết quả chưa rõ cần đối soát trước khi thử lại.'))} />}
             {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'MOCK' && <Act label={L('Approve mock refund', 'Duyệt hoàn tiền giả lập')} onClick={() => o.action(L('Approve test refund', 'Duyệt hoàn tiền thử nghiệm'), `${base}/mock-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Development only. No real money is transferred.', 'Chỉ kiểm thử. Không chuyển tiền thật.'))} />}
-            {o.manager && !['CANCELLED', 'NO_SHOW', 'EXPIRED', 'CHECKED_OUT'].includes(str(b.bookingStatus)) && <Act label={L('Adjust folio', 'Điều chỉnh công nợ')} onClick={() => o.action(L('Adjust folio', 'Điều chỉnh công nợ'), `${base}/adjustments`, 'POST', [{ ...amountField, min: -2000000000 }, reason], (v, id) => ({ amountVnd: Number(v.amountVnd), reason: v.reason, idempotencyKey: id }))} />}
-            {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && services.loading && <LoadingRegion><Skeleton className="skeleton-field" width="140px" /></LoadingRegion>}
-            {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && services.failed && <Button variant="secondary" onClick={services.reload}>{o.t(L('Unable to load services. Retry', 'Không thể tải dịch vụ. Thử lại'))}</Button>}
-            {['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && !services.failed && <Act label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', choices: rows(services.data).filter(r => r.isActive).map(r => ({ value: rcode(r), label: str(r.name) })) }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />}
+            {o.manager && b.arrivalMutationLocked !== true && !['CANCELLED', 'NO_SHOW', 'EXPIRED', 'CHECKED_OUT'].includes(str(b.bookingStatus)) && <Act label={L('Adjust folio', 'Điều chỉnh công nợ')} onClick={() => o.action(L('Adjust folio', 'Điều chỉnh công nợ'), `${base}/adjustments`, 'POST', [{ ...amountField, min: -2000000000 }, reason], (v, id) => ({ amountVnd: Number(v.amountVnd), reason: v.reason, idempotencyKey: id }))} />}
+            {b.arrivalMutationLocked !== true && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && services.loading && <LoadingRegion><Skeleton className="skeleton-field" width="140px" /></LoadingRegion>}
+            {b.arrivalMutationLocked !== true && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && services.failed && <Button variant="secondary" onClick={services.reload}>{o.t(L('Unable to load services. Retry', 'Không thể tải dịch vụ. Thử lại'))}</Button>}
+            {b.arrivalMutationLocked !== true && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && !services.failed && <Act label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', choices: rows(services.data).filter(r => r.isActive).map(r => ({ value: rcode(r), label: str(r.name) })) }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />}
           </RowActions>
           <Table resetKey={code} data={rows(b.services)} columns={[
             col('service', 'Service', 'Dịch vụ', r => str(obj(r.service).name)),
@@ -748,6 +767,7 @@ function Reports() {
       ['soldNights', L('Booked room-nights', 'Đêm phòng đã đặt'), false],
       ['roomRevenueVnd', L('Booked room revenue', 'Doanh thu phòng đã đặt'), true],
       ['cashCollectedVnd', L('Net payments', 'Tiền thu ròng'), true],
+      ['noShowChargesVnd', L('No-show assessed charges', 'Khoản phải thu do không đến'), true],
       ['occupancyPercent', L('Booked occupancy (%)', 'Công suất đặt (%)'), false],
       ['adrVnd', L('ADR', 'ADR'), true],
       ['revparVnd', L('RevPAR', 'RevPAR'), true]
@@ -772,7 +792,7 @@ function Reports() {
       </div>
       <Card>
         <p>
-          {t(L('Booked room revenue is not recognized accounting revenue. Net payments are actual recorded receipts less refunds by transaction date. Occupancy uses current sellable inventory and recorded maintenance blocks.', 'Doanh thu phòng đã đặt không phải doanh thu kế toán đã ghi nhận. Tiền thu ròng là số thu thực tế trừ hoàn tiền theo ngày giao dịch. Công suất dựa trên tồn phòng mở bán hiện tại và lịch bảo trì.'))}
+          {t(L('Booked room revenue is not recognized accounting revenue. Net payments are actual recorded receipts less refunds by transaction date. No-show assessed charges are reported by confirmation date, not additional cash receipts. Occupancy uses current sellable inventory and recorded maintenance blocks.', 'Doanh thu phòng đã đặt không phải doanh thu kế toán đã ghi nhận. Tiền thu ròng là số thu thực tế trừ hoàn tiền theo ngày giao dịch. Khoản phải thu do không đến tính theo ngày xác nhận, không cộng thêm vào tiền thu ròng. Công suất dựa trên tồn phòng mở bán hiện tại và lịch bảo trì.'))}
         </p>
       </Card>
     </DataState>

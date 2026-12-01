@@ -1,5 +1,5 @@
 import { EmailContent, EmailRow } from './email-template';
-import { snapshot } from './payment-policy';
+import { snapshot, isHoldPolicy, lateArrivalLimit } from './payment-policy';
 import { bookedPolicy } from './pricing-rules';
 import { bookingLookupToken, sha } from './util';
 
@@ -8,7 +8,7 @@ const date = (value: Date) => new Intl.DateTimeFormat('en-GB', { dateStyle: 'med
 const hotelDate = (value: string | Date) => new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(value));
 const methods: Record<string, string> = { VNPAY: 'VNPAY', CASH: 'Cash', BANK_TRANSFER: 'Bank transfer', MOCK: 'Test payment' };
 const method = (value: string) => methods[value] ?? value;
-const fee = (rule: string) => rule === 'FULL' ? 'Full applicable booking charge' : rule === 'FIRST_NIGHT' ? 'Up to the first night’s charge' : rule === 'NONE' ? 'No fee' : 'See your booking conditions';
+const fee = (rule: string) => rule === 'GUARANTEED_NIGHTS' ? 'Charge for guaranteed room nights' : rule === 'FULL' ? 'Full applicable booking charge' : rule === 'FIRST_NIGHT' ? 'Up to the first night’s charge' : rule === 'NONE' ? 'No fee' : 'See your booking conditions';
 
 type Ledger = { kind: string; method: string; amountVnd: number; createdAt: Date; reference: string | null };
 type GuestBooking = {
@@ -45,8 +45,8 @@ export function bookingEmail(b: ConfirmedBooking): EmailContent {
   const services = b.services.filter(s => s.status !== 'CANCELLED');
   const policyRows: EmailRow[] = [
     ['Free cancellation', policy?.cancellationDeadlineAt ? `Until ${hotelDate(policy.cancellationDeadlineAt)} (hotel time)` : rate.freeCancellationHours === null ? 'Not available under this rate' : `At least ${rate.freeCancellationHours} hours before check-in`],
-    ['Late cancellation', fee(rate.lateFee)], ['No-show', fee(rate.noShowFee)],
-    ['Late arrival', 'Contact the hotel in advance to arrange your arrival under the booked conditions.'],
+    ['Late cancellation', fee(rate.lateFee)], ['No-show', isHoldPolicy(policy) ? (policy?.paymentChoice === 'FULL' ? 'Paid room charge retained; eligible service refunds reviewed separately' : 'First-night room deposit retained') : fee(rate.noShowFee)],
+    ...(isHoldPolicy(policy) ? [['Room held until', hotelDate(lateArrivalLimit({ ...b, paidVnd: paid }))] as const, ['Online cancellation', 'Closes at scheduled check-in'] as const, ['Late arrival', 'Contact reception before the guaranteed room hold expires.'] as const] : [['Late arrival', 'Contact the hotel in advance to arrange your arrival under the booked conditions.'] as const]),
   ];
   return {
     subject: `Your reservation is confirmed · ${b.code}`, kicker: 'RESERVATION CONFIRMED', title: 'Your stay awaits.', greeting: `Dear ${b.guest.name},`,

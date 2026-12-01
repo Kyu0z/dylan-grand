@@ -32,6 +32,9 @@ export default function ReservationsPage() {
   const generation = useRef(0);
   const lastToken = useRef<string | null | undefined>(null);
   const selectedCode = selected?.code;
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  const cancelClosed = Boolean(selected && (selected.canCancel === false || (selected.holdPolicy && selected.paymentPolicy && clock >= Date.parse(selected.paymentPolicy.checkInAt))));
   const closeDetails = () => {
     if (lock.current) return;
     setSelected(null);
@@ -154,7 +157,7 @@ export default function ReservationsPage() {
   };
   const mutate = (e: FormEvent) => {
     e.preventDefault();
-    if (!selected || !dialog)
+    if (!selected || !dialog || (dialog === 'cancel' && cancelClosed))
       return;
     void run(async () => {
       const lookupToken = access.find(a => a.code === selected.code)?.lookupToken;
@@ -261,8 +264,9 @@ export default function ReservationsPage() {
                   <p>{tr('Free cancellation until', 'Hạn hủy miễn phí')}: {selected.paymentPolicy.cancellationDeadlineAt ? new Date(selected.paymentPolicy.cancellationDeadlineAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : tr('Not available', 'Không áp dụng')}</p>
                   {selected.paymentPolicy.version === '1.0' && <p>{tr('Your original arrival conditions remain applicable. Contact reception to agree arrival before the original check-out.', 'Điều kiện đến đã chấp nhận ban đầu vẫn áp dụng. Liên hệ lễ tân để thỏa thuận giờ đến trước giờ trả phòng ban đầu.')}</p>}
                   {selected.arrivalContactRecorded && !selected.expectedArrivalAt && <p>{tr('Reception has recorded your contact. Please agree an arrival time.', 'Lễ tân đã ghi nhận liên hệ. Vui lòng thống nhất giờ đến.')}</p>}
-                  {selected.lateArrivalLimitAt && <p>{tr('Latest agreed arrival must be before', 'Giờ đến thỏa thuận phải trước')}: {new Date(selected.lateArrivalLimitAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })} (UTC+7)</p>}
-                  <p>{tr('Arrival deadline', 'Hạn nhận phòng')}: {selected.expectedArrivalAt || selected.noShowDeadlineAt ? new Date(Math.max(Date.parse(selected.expectedArrivalAt ?? '') || 0, Date.parse(selected.noShowDeadlineAt ?? '') || 0)).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : '—'}</p>
+                  {selected.lateArrivalLimitAt && <p>{selected.holdPolicy ? tr('Room held until', 'Giữ phòng đến') : tr('Latest agreed arrival must be before', 'Giờ đến thỏa thuận phải trước')}: {new Date(selected.lateArrivalLimitAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })} (UTC+7)</p>}
+                  {!selected.holdPolicy && <p>{tr('Arrival deadline', 'Hạn nhận phòng')}: {selected.expectedArrivalAt || selected.noShowDeadlineAt ? new Date(Math.max(Date.parse(selected.expectedArrivalAt ?? '') || 0, Date.parse(selected.noShowDeadlineAt ?? '') || 0)).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' (UTC+7)' : '—'}</p>}
+                  {selected.holdPolicy && selected.status === 'CONFIRMED' && <p>{tr('No-show is assessed after the guaranteed room hold ends. Online cancellation closes at scheduled check-in.', 'Không đến được xác nhận khi hết hạn giữ phòng. Hủy trực tuyến đóng từ giờ nhận phòng dự kiến.')}</p>}
                   <Link className="underline" href="/booking-policy">{tr('Booking policy', 'Chính sách đặt phòng')}</Link>
                 </div>}
                 <BookingPayment booking={selected} lookupToken={access.find(x => x.code === selected.code)?.lookupToken} onRefresh={async () => {
@@ -274,12 +278,14 @@ export default function ReservationsPage() {
                   } catch { /* shared client reports error */ }
                 }} />
                 <div className="flex gap-3 flex-wrap">
-                  {['PENDING', 'CONFIRMED'].includes(selected.status) && <button className="btn-outline" onClick={() => {
+                  {['PENDING', 'CONFIRMED'].includes(selected.status) && <button className="btn-outline disabled:opacity-50 disabled:cursor-not-allowed" disabled={cancelClosed} onClick={() => {
+                    if (cancelClosed) return;
                     setReason('');
                     setDialog('cancel');
                   }}>
                     {tr('Cancel reservation', 'Hủy đặt phòng')}
                   </button>}
+                  {['PENDING', 'CONFIRMED'].includes(selected.status) && cancelClosed && <p className="body-copy" role="status">{tr('Online cancellation has closed. Contact reception for assistance.', 'Đã hết thời hạn hủy trực tuyến. Vui lòng liên hệ lễ tân để được hỗ trợ.')}</p>}
                   {selected.status === 'CHECKED_OUT' && !selected.hasReview && <button className="btn-primary" onClick={() => {
                     setReason('');
                     setDialog('review');
@@ -290,7 +296,7 @@ export default function ReservationsPage() {
                 {dialog && <form className="mt-6 grid gap-4" onSubmit={mutate}>
                   {dialog === 'cancel' ? <p className="body-copy">
                     {tr('The server confirms the final cancellation charge. Refunds require staff approval.', 'Máy chủ xác nhận phí hủy cuối cùng. Hoàn tiền cần nhân viên có thẩm quyền duyệt.')}
-                    {selected.paymentPolicy && <span className="block mt-2">{tr('Estimated refund', 'Hoàn tiền dự kiến')}: {money(Math.max(0, selected.paidVnd - (selected.status === 'PENDING' ? 0 : selected.ratePlan === 'NON_REFUNDABLE' ? selected.totalVnd : selected.paymentPolicy.cancellationDeadlineAt && Date.now() <= Date.parse(selected.paymentPolicy.cancellationDeadlineAt) ? 0 : selected.paymentPolicy.firstNightAmountVnd)))} · {tr('Excludes fulfilled services.', 'Chưa tính dịch vụ đã cung cấp.')}</span>}
+                    {selected.paymentPolicy && <span className="block mt-2">{tr('Estimated refund', 'Hoàn tiền dự kiến')}: {money(Math.max(0, selected.paidVnd - (selected.status === 'PENDING' ? 0 : selected.ratePlan === 'NON_REFUNDABLE' ? (selected.holdPolicy ? Math.max(0, selected.roomTotalVnd - selected.discountVnd) : selected.totalVnd) : selected.paymentPolicy.cancellationDeadlineAt && Date.now() <= Date.parse(selected.paymentPolicy.cancellationDeadlineAt) ? 0 : selected.paymentPolicy.firstNightAmountVnd)))} · {tr('Excludes fulfilled services.', 'Chưa tính dịch vụ đã cung cấp.')}</span>}
                   </p> : <label>
                     <span className="field-label">
                       {tr('Rating (1–5)', 'Đánh giá (1–5)')}
@@ -323,7 +329,7 @@ export default function ReservationsPage() {
                   </label>
                   <button
                     type="submit"
-                    disabled={busy}
+                    disabled={busy || (dialog === 'cancel' && cancelClosed)}
                     className="btn-primary"
                   >
                     {busy ? tr('Processing…', 'Đang xử lý…') : tr('Confirm', 'Xác nhận')}
