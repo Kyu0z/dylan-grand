@@ -4583,3 +4583,11 @@ body,
 @media (max-width:1270px) { .fd-master-list,.fd-master-detail { padding:13px; } .fd-master-layout { grid-template-columns:minmax(215px,.45fr) minmax(0,1fr); } .fd-info-grid { gap:10px; } .fd-info-body { padding:10px; gap:11px; } .fd-master-metric { padding:12px; } }
 @media (max-width:1100px) { .fd-info-grid { grid-template-columns:minmax(0,1fr); } .fd-master-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:800px) { .fd-master-layout { grid-template-columns:minmax(0,1fr); } .fd-master-list { border-right:0; border-bottom:1px solid var(--line); } .fd-master-scroll { max-height:340px; } .fd-extension-dates { grid-template-columns:minmax(0,1fr); } }
+
+/* Remote select retains the custom dropdown, theme and internal scrolling. */
+.remote-select-search { position: sticky; top: 0; z-index: 1; background: var(--field); padding: 4px; }
+.remote-select-search .field-control { width: 100%; min-width: 0; }
+.remote-select-footer { color: var(--muted); font-size: 13px; text-align: center; }
+.remote-select-footer:empty { display: none; }
+.remote-select-footer > span { display: block; padding: 10px; }
+.remote-select-footer .select-option { justify-content: center; }

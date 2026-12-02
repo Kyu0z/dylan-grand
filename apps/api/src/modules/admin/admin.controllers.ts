@@ -1,3 +1,4 @@
+import { AdminOptionsController } from './options.controller';
 import { AdminDashboardController } from './dashboard.controller';
 import { AdminHotelController } from './hotel.controller';
 import { AdminRoomTypesController } from './room-types.controller';
@@ -14,6 +15,7 @@ import { AdminStaffController } from './staff.controller';
 import { AdminReportsController } from './reports.controller';
 
 export const ADMIN_CONTROLLERS = [
+  AdminOptionsController,
   AdminDashboardController,
   AdminHotelController,
   AdminRoomTypesController,

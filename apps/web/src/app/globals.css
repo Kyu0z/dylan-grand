@@ -1326,3 +1326,10 @@ html[lang='vi'] .hero-title {
   .site-header-public-nav { gap: 12px; }
   .site-header-utilities > .btn-primary { font-size: 10px; }
 }
+
+/* Reservation lookup follows the existing sticky header without leaving the grid. */
+.reservation-load-more { display: grid; gap: 12px; justify-items: center; padding-block: 8px 16px; }
+.reservation-load-more > :first-child:not(button) { width: 100%; }
+@media (min-width: 1024px) {
+  .reservation-lookup { position: sticky; top: 104px; max-height: calc(100dvh - 120px); overflow-y: auto; }
+}

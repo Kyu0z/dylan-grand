@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Patch, Put, Param, Post, HttpCode, Req, NotFoundException } from '@nestjs/common';
+import { Body, Controller, Get, Header, Patch, Put, Param, Post, HttpCode, Req, Query, NotFoundException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../../../common/auth/auth.guard';
 import { GoogleLinkDto } from '../../shared/auth/dto/google-auth.dto';
@@ -46,6 +46,14 @@ export class CustomerAccountController {
       return { codes };
     });
   }
-  @Get('bookings') @ApiOperation({ summary: '[DB] Bookings owned by signed-in customer' })
-  list(@Req() req: { user: { id: string; }; }) { return this.bookings.customerList(req.user.id); }
+  @Get('bookings') @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Five bookings owned by signed-in customer, with an optional next cursor' })
+  list(@Req() req: { user: { id: string; }; }, @Query('cursor') cursor?: string) {
+    return this.bookings.customerList(req.user.id, cursor);
+  }
+  @Get('bookings/:code') @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'One booking owned by signed-in customer' })
+  detail(@Req() req: { user: { id: string; }; }, @Param('code') code: string) {
+    return this.bookings.customerDetail(req.user.id, code);
+  }
 }

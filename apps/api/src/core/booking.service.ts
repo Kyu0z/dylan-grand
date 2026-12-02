@@ -70,10 +70,27 @@ export class BookingService {
     ), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
-  async customerList(userId: string) {
+  async customerList(userId: string, cursor?: string) {
+    if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.length > 40)) throw new BadRequestException('Invalid reservation cursor. Refresh the list.');
     await this.expirePendingHolds();
-    const rows = await this.db.booking.findMany({ where: { customerId: userId }, include: bookingInclude, orderBy: { createdAt: 'desc' } });
-    return rows.map((b) => this.customerBooking(b));
+    // Resolve the cursor within the signed-in customer's own records only.
+    const anchor = cursor ? await this.db.booking.findFirst({ where: { customerId: userId, code: cursor }, select: { id: true, createdAt: true } }) : null;
+    if (cursor && !anchor) throw new BadRequestException('Invalid reservation cursor. Refresh the list.');
+    const rows = await this.db.booking.findMany({
+      where: { customerId: userId, ...(anchor ? { OR: [{ createdAt: { lt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { lt: anchor.id } }] } : {}) },
+      include: bookingInclude,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 6,
+    });
+    const page = rows.slice(0, 5);
+    return { items: page.map(b => this.customerBooking(b)), nextCursor: rows.length > 5 ? page[4]!.code : null };
+  }
+
+  async customerDetail(userId: string, code: string) {
+    await this.expirePendingHolds();
+    const booking = await this.db.booking.findFirst({ where: { customerId: userId, code }, include: bookingInclude });
+    if (!booking) throw new NotFoundException('Booking not found.');
+    return this.customerBooking(booking);
   }
 
   async lookup(code: string, lookupToken: string) {

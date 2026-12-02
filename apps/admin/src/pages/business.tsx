@@ -1,3 +1,4 @@
+import { RemoteSelect } from '../components/remote-select';
 import { LoadingRegion, Skeleton } from '../components/skeleton';
 import { mergePricingRates } from '../lib/pricing-table';
 import { displayPickerValue, hotelNow, nextPickerValue } from '../lib/date-picker';
@@ -23,7 +24,6 @@ const dateTimeCol = (key: string, en: string, vi: string) => col(key, en, vi, r 
   return Number.isFinite(instant.valueOf()) ? displayPickerValue(hotelNow(instant), true) : '—';
 });
 const roomName = (r: Row, vi: boolean) => str(r[vi ? 'nameVi' : 'nameEn']) || str(r.nameEn) || str(r.code);
-const typeChoices = (data: Row[], vi: boolean) => data.map(r => ({ value: rcode(r), label: roomName(r, vi) }));
 const own = (v: Values, fields: Field[]) => Object.fromEntries(fields.filter(f => v[f.key] !== '' || f.required !== false).map(f => [f.key, (f.kind === 'number' || f.kind === 'money') ? Number(v[f.key]) : f.kind === 'datetime-local' ? new Date(`${v[f.key]}+07:00`).toISOString() : v[f.key]]));
 function useOps(reload: () => void) {
   const { api, user } = useAdminAuth();
@@ -159,16 +159,12 @@ function RoomTypes() {
 }
 function Physical() {
   const d = useData<Row[]>('/admin/physical-rooms');
-  const types = useData<Row[]>('/admin/room-types');
   const o = useOps(d.reload);
   return <Frame path="/physical-rooms" reload={() => {
     d.reload();
-    types.reload();
-  }} action={<Button icon="plus" disabled={!types.data?.length} onClick={() => o.action(L('Add physical room', 'Thêm phòng vật lý'), '/admin/physical-rooms', 'POST', [field('number', 'Room number', 'Số phòng', { maxLength: 20 }), field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', choices: typeChoices(rows(types.data), o.vi) }), field('floor', 'Floor', 'Tầng', { kind: 'number', min: 0, max: 200 })])}>
+  }} action={<Button icon="plus" onClick={() => o.action(L('Add physical room', 'Thêm phòng vật lý'), '/admin/physical-rooms', 'POST', [field('number', 'Room number', 'Số phòng', { maxLength: 20 }), field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', optionSource: 'room-types' }), field('floor', 'Floor', 'Tầng', { kind: 'number', min: 0, max: 200 })])}>
     {o.t(L('Add room', 'Thêm phòng'))}
   </Button>}>
-    {(types.loading) && <LoadingRegion><Skeleton className="skeleton-field" width="180px" /></LoadingRegion>}
-    {!(types.loading) && (types.failed) && <Button variant="secondary" onClick={() => { types.reload(); }}>{o.t(L('Unable to load form options. Retry', 'Không thể tải lựa chọn biểu mẫu. Thử lại'))}</Button>}
     <DataState {...d}>
       <Card>
         <Table pinnedFirst data={rows(d.data)} columns={[
@@ -202,7 +198,7 @@ function Inventory() {
     </span>;
   };
   return <Frame path="/inventory" reload={d.reload} action={o.manager && <Button icon="plus" disabled={!rooms.length} onClick={() => o.action(L('Block room for maintenance', 'Chặn phòng bảo trì'), '/admin/inventory/blocks', 'POST', [
-    field('roomNumber', 'Room', 'Phòng', { kind: 'select', choices: rooms.map(r => ({ value: str(r.number), label: str(r.number) })) }),
+    field('roomNumber', 'Room', 'Phòng', { kind: 'select', optionSource: 'physical-rooms' }),
     field('startDate', 'From', 'Từ ngày', { kind: 'date', initial: from }),
     field('endDate', 'Until (exclusive)', 'Đến ngày (không bao gồm)', { kind: 'date', initial: plusDays(from, 1) }),
     reason
@@ -246,10 +242,11 @@ function Pricing() {
   const [calendarDetail, setCalendarDetail] = useState<Row | null>(null);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
+  const [optionsRevision, setOptionsRevision] = useState(0);
   const types = rows(d.data?.roomTypes);
   const code = types.some(r => rcode(r) === selectedType) ? selectedType : rcode(types[0] ?? {});
   const calendar = useData<Row[]>(tab === 'calendar' && code ? `/admin/pricing/calendar?roomTypeCode=${pathId(code)}&month=${pathId(month)}` : null);
-  const reload = () => { d.reload(); calendar.reload(); };
+  const reload = () => { d.reload(); calendar.reload(); setOptionsRevision(value => value + 1); };
   const o = useOps(reload);
   const weekend = obj(d.data?.weekend);
   // Keep legacy overrides accessible in the same table through their existing API.
@@ -266,7 +263,7 @@ function Pricing() {
     const assigned = r ? specialTypes(r) : [];
     const fields = [
       field('name', 'Rate name', 'Tên đợt giá', { maxLength: 120, initial: str(r?.name) }),
-      field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', choices: [{ value: '*', label: L(r ? 'Keep current group / all assigned rooms' : 'All room types', r ? 'Giữ nhóm hạng phòng hiện tại' : 'Tất cả hạng phòng') }, ...typeChoices(types, o.vi)], initial: r ? assigned.length === 1 ? rcode(assigned[0]) : '*' : '' }),
+      field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', choices: [{ value: '*', label: L(r ? 'Keep current group / all assigned rooms' : 'All room types', r ? 'Giữ nhóm hạng phòng hiện tại' : 'Tất cả hạng phòng') },], optionSource: 'room-types', initial: r ? assigned.length === 1 ? rcode(assigned[0]) : '*' : '' }),
       field('startDate', 'Start date', 'Từ ngày', { kind: 'date', minDate: today(), initial: r ? date(r.startDate) : today() }),
       field('endDate', 'End date (inclusive)', 'Đến ngày (bao gồm)', { kind: 'date', minDate: today(), initial: r ? date(r.endDate) : today() }),
       { ...amountField, initial: r ? num(r.amountVnd) : undefined }
@@ -300,7 +297,7 @@ function Pricing() {
       </>}
       {tab === 'special' && <>
         <Card title={o.t(L('Special rate periods', 'Đợt giá đặc biệt'))} action={<Button icon="plus" disabled={!types.length} onClick={() => saveSpecial()}>{o.t(L('Add special rate', 'Thêm giá đặc biệt'))}</Button>}>
-          <div className="table-toolbar"><SearchBox value={search} onChange={setSearch} placeholder={o.t(L('Search special rates', 'Tìm đợt giá'))} /><NativeSelect value={filterType} choices={[{ value: '', label: o.t(L('All room types', 'Tất cả hạng phòng')) }, ...typeChoices(types, o.vi)]} onChange={e => setFilterType(e.target.value)} /></div>
+          <div className="table-toolbar"><SearchBox value={search} onChange={setSearch} placeholder={o.t(L('Search special rates', 'Tìm đợt giá'))} /><RemoteSelect source="room-types" refreshKey={optionsRevision} value={filterType} choices={[{ value: '', label: o.t(L('All room types', 'Tất cả hạng phòng')) }]} onChange={e => setFilterType(e.target.value)} /></div>
           <Table resetKey={`${search}:${filterType}`} data={rateRows.filter(r => rateName(r).toLowerCase().includes(search.toLowerCase()) && (!filterType || specialTypes(r).some(t => t.code === filterType)))} columns={[
             col('name', 'Rate name', 'Tên đợt giá', rateName),
             col('rooms', 'Room types', 'Hạng phòng', r => specialTypes(r).map(t => roomName(t, o.vi)).join(', ')),
@@ -321,7 +318,7 @@ function Pricing() {
         <div className="pricing-policy-list"><div><span>{o.t(L('Prepayment', 'Trả trước'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('First night or full', 'Cọc đêm đầu hoặc toàn bộ') : L('Full payment', 'Thanh toán toàn bộ'))}</strong></div><div><span>{o.t(L('Balance due', 'Thu số dư'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('At check-out', 'Khi trả phòng') : L('Not applicable', 'Không áp dụng'))}</strong></div><div><span>{o.t(L('Arrival deadline', 'Hạn đến'))}</span><strong>{o.t(L('24 hours without contact', '24 giờ nếu không liên hệ'))}</strong></div><div><span>{o.t(L('Late arrival with notice', 'Báo trước đến muộn'))}</span><strong>{o.t(r.code === 'FLEXIBLE' ? L('Paid room nights', 'Theo số đêm đã thanh toán') : L('Until original check-out', 'Đến giờ trả phòng đã đặt'))}</strong></div><div><span>{o.t(L('Free cancellation', 'Miễn phí hủy'))}</span><strong>{r.freeCancellationHours == null ? o.t(L('Not available', 'Không áp dụng')) : `${r.freeCancellationHours} ${o.t(L('hours before check-in', 'giờ trước nhận phòng'))}`}</strong></div><div><span>{o.t(L('Late cancellation', 'Hủy muộn'))}</span><strong>{feeLabel(r.lateFee)}</strong></div><div><span>{o.t(L('No-show fee', 'Phí không đến'))}</span><strong>{feeLabel(r.noShowFee)}</strong></div><div><span>{o.t(L('Status', 'Trạng thái'))}</span><strong>{o.t(r.active ? L('Active', 'Hoạt động') : L('Inactive', 'Đã tắt'))}</strong></div></div>
       </Card>)}</div>}
       {tab === 'calendar' && <Card title={o.t(L('Rate calendar', 'Lịch giá'))}>
-        <div className="pricing-calendar-toolbar"><div className="live-actions"><Button variant="secondary" onClick={() => shiftMonth(-1)}>←</Button><strong>{month.split('-').reverse().join('/')}</strong><Button variant="secondary" onClick={() => shiftMonth(1)}>→</Button></div><NativeSelect value={code} choices={typeChoices(types, o.vi)} onChange={e => setSelectedType(e.target.value)} /></div>
+        <div className="pricing-calendar-toolbar"><div className="live-actions"><Button variant="secondary" onClick={() => shiftMonth(-1)}>←</Button><strong>{month.split('-').reverse().join('/')}</strong><Button variant="secondary" onClick={() => shiftMonth(1)}>→</Button></div><RemoteSelect source="room-types" refreshKey={optionsRevision} value={code} onChange={e => setSelectedType(e.target.value)} /></div>
         <p className="pricing-note">{o.t(L('Flexible nightly price preview, not historical booking revenue.', 'Xem trước giá Linh hoạt mỗi đêm, không phải doanh thu booking lịch sử.'))}</p>
         <div className="pricing-legend">{[['BASE', 'Base', 'Cơ bản'], ['WEEKEND', 'Weekend', 'Cuối tuần'], ['SPECIAL', 'Special', 'Đặc biệt']].map(([key, en, vi]) => <span key={key} className={`pricing-cell-${key.toLowerCase()}`}>{o.t(L(en, vi))}</span>)}</div>
         {code ? <DataState {...calendar} shape="calendar"><div className="pricing-calendar-scroll"><div className="pricing-calendar">
@@ -351,8 +348,6 @@ const bookingCols = [
   cashCol('paidVnd', 'Paid', 'Đã thu'), cashCol('balanceVnd', 'Balance', 'Số dư')
 ];
 function Reservations() {
-  const types = useData<Row[]>('/rooms');
-  const plans = useData<Row[]>('/rate-plans');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('');
@@ -365,7 +360,7 @@ function Reservations() {
     selected.reload();
   });
   const createFields = [
-    field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', choices: typeChoices(rows(types.data), o.vi) }),
+    field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', optionSource: 'published-room-types' }),
     field('adults', 'Adults', 'Người lớn', { kind: 'number', min: 1, max: 20, initial: 2 }),
     field('children', 'Children', 'Trẻ em', { kind: 'number', min: 0, max: 20, initial: 0 }),
     field('guestName', 'Guest name', 'Tên khách', { maxLength: 120 }),
@@ -373,7 +368,7 @@ function Reservations() {
     field('guestPhone', 'Phone', 'Điện thoại', { required: false, maxLength: 32 }),
     ...dateFields(),
     field('specialRequests', 'Special requests', 'Yêu cầu đặc biệt', { required: false, kind: 'textarea', maxLength: 500 }),
-    field('ratePlan', 'Rate plan', 'Gói giá', { kind: 'select', initial: 'FLEXIBLE', choices: options(rows(plans.data).map(r => rcode(r))) }),
+    field('ratePlan', 'Rate plan', 'Gói giá', { kind: 'select', initial: 'FLEXIBLE', choices: options(['FLEXIBLE', 'NON_REFUNDABLE']) }),
     field('guaranteeMode', 'Reservation mode', 'Hình thức đặt', { kind: 'select', initial: 'PAY_AT_HOTEL', choices: [{ value: 'PAY_AT_HOTEL', label: L('Confirmed – pay at hotel', 'Xác nhận – trả tại khách sạn') }, { value: 'HOLD', label: L('15-minute hold', 'Giữ chỗ 15 phút') }] }),
     field('promotionCode', 'Promotion code', 'Mã ưu đãi', { required: false }),
     field('acceptedTerms', 'Guest agreed to the booking terms', 'Khách đã đồng ý điều khoản', { kind: 'check' })
@@ -392,11 +387,9 @@ function Reservations() {
     {o.manager && r.status === 'CONFIRMED' && <Act danger label={L('Hotel cancellation', 'Khách sạn hủy')} onClick={() => o.action(L('Cancel on behalf of hotel', 'Hủy do khách sạn'), `/admin/reservations/${pathId(r.code)}/hotel-cancel`, 'POST', [reason], undefined, L('Waive all cancellation charges; any received payment becomes refundable.', 'Miễn toàn bộ phí hủy; khoản đã thu cần được hoàn lại.'), true)} />}
     {['PENDING', 'CONFIRMED'].includes(str(r.status)) && r.canCancel !== false && <Act danger label={L('Cancel', 'Hủy')} onClick={() => o.action(L('Cancel reservation', 'Hủy đặt phòng'), `/admin/reservations/${pathId(r.code)}/cancel`, 'POST', [reason], undefined, L('Cancellation fees are calculated by the server. Refunds are separate.', 'Phí hủy do máy chủ tính. Hoàn tiền là giao dịch riêng.'), true)} />}
   </RowActions>;
-  return <Frame path="/reservations" reload={() => { d.reload(); types.reload(); plans.reload(); }} action={<Button icon="plus" disabled={!types.data?.length || !plans.data?.length} onClick={create}>
+  return <Frame path="/reservations" reload={() => { d.reload(); }} action={<Button icon="plus" onClick={create}>
     {o.t(L('New reservation', 'Tạo đặt phòng'))}
   </Button>}>
-    {(types.loading || plans.loading) && <LoadingRegion><Skeleton className="skeleton-field" width="180px" /></LoadingRegion>}
-    {!(types.loading || plans.loading) && (types.failed || plans.failed) && <Button variant="secondary" onClick={() => { types.reload(); plans.reload(); }}>{o.t(L('Unable to load form options. Retry', 'Không thể tải lựa chọn biểu mẫu. Thử lại'))}</Button>}
     <Card>
       <div className="table-toolbar">
         <SearchBox value={search} onChange={setSearch} placeholder={o.t(L('Search booking or guest', 'Tìm mã đặt hoặc tên khách'))} />
@@ -526,16 +519,15 @@ function Payments() {
   const online = usePagedData(canManage ? '/admin/payments/online-orders' : null);
   const refundRequests = usePagedData(canManage ? '/admin/payments/online-refunds' : null);
   const ledger = usePagedData('/admin/payments');
-  const bookings = useData<Row[]>('/admin/reservations');
-  const services = useData<Row[]>('/admin/promotions/services');
   const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
+  const [optionsRevision, setOptionsRevision] = useState(0);
   const folio = useData<Row>(code ? `/admin/payments/reservations/${pathId(code)}/folio` : null);
   const o = useOps(() => {
     ledger.reload();
     online.reload();
     refundRequests.reload();
-    bookings.reload();
     folio.reload();
+    setOptionsRevision(value => value + 1);
   });
   const b = folio.data;
   const base = `/admin/payments/reservations/${pathId(code)}`;
@@ -558,12 +550,11 @@ function Payments() {
     ledger.reload();
     online.reload();
     refundRequests.reload();
-    bookings.reload();
     folio.reload();
-    services.reload();
+    setOptionsRevision(value => value + 1);
   }}>
     <Card title={o.t(L('Reservation folio', 'Công nợ đặt phòng'))}>
-      {bookings.loading ? <LoadingRegion><div className="skeleton-stack"><Skeleton width="30%" /><Skeleton className="skeleton-field" /></div></LoadingRegion> : bookings.failed ? <Button variant="secondary" onClick={bookings.reload}>{o.t(L('Unable to load reservations. Retry', 'Không thể tải đặt phòng. Thử lại'))}</Button> : <NativeSelect label={o.t(L('Reservation', 'Đặt phòng'))} value={code} choices={rows(bookings.data).map(r => ({ value: rcode(r), label: `${r.code} · ${obj(r.guest).name}` }))} onChange={e => setCode(e.target.value)} />}
+      <RemoteSelect source="reservations" refreshKey={optionsRevision} label={o.t(L('Reservation', 'Đặt phòng'))} value={code} onChange={e => setCode(e.target.value)} />
       {code && <DataState {...folio} shape="folio">
         {b && <>
           <div className="metric-grid three">
@@ -578,9 +569,7 @@ function Payments() {
             {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'VNPAY' && <Act label={L('Approve VNPAY refund', 'Duyệt hoàn tiền VNPAY')} onClick={() => o.action(L('Approve sandbox refund', 'Duyệt hoàn tiền Sandbox'), `${base}/vnpay-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Unknown results must be reconciled before retrying.', 'Kết quả chưa rõ cần đối soát trước khi thử lại.'))} />}
             {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'MOCK' && <Act label={L('Approve mock refund', 'Duyệt hoàn tiền giả lập')} onClick={() => o.action(L('Approve test refund', 'Duyệt hoàn tiền thử nghiệm'), `${base}/mock-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Development only. No real money is transferred.', 'Chỉ kiểm thử. Không chuyển tiền thật.'))} />}
             {o.manager && b.arrivalMutationLocked !== true && !['CANCELLED', 'NO_SHOW', 'EXPIRED', 'CHECKED_OUT'].includes(str(b.bookingStatus)) && <Act label={L('Adjust folio', 'Điều chỉnh công nợ')} onClick={() => o.action(L('Adjust folio', 'Điều chỉnh công nợ'), `${base}/adjustments`, 'POST', [{ ...amountField, min: -2000000000 }, reason], (v, id) => ({ amountVnd: Number(v.amountVnd), reason: v.reason, idempotencyKey: id }))} />}
-            {b.arrivalMutationLocked !== true && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && services.loading && <LoadingRegion><Skeleton className="skeleton-field" width="140px" /></LoadingRegion>}
-            {b.arrivalMutationLocked !== true && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && services.failed && <Button variant="secondary" onClick={services.reload}>{o.t(L('Unable to load services. Retry', 'Không thể tải dịch vụ. Thử lại'))}</Button>}
-            {b.arrivalMutationLocked !== true && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && !services.loading && !services.failed && <Act label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', choices: rows(services.data).filter(r => r.isActive).map(r => ({ value: rcode(r), label: str(r.name) })) }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />}
+            {b.arrivalMutationLocked !== true && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && <Act label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', optionSource: 'services' }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />}
           </RowActions>
           <Table resetKey={code} data={rows(b.services)} columns={[
             col('service', 'Service', 'Dịch vụ', r => str(obj(r.service).name)),

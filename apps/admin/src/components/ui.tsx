@@ -515,13 +515,14 @@ export function TextArea({ label, ...props }: TextareaHTMLAttributes<HTMLTextAre
     <textarea {...props} placeholder={props.readOnly ? props.placeholder : fieldPlaceholder(language, 'textarea', label ?? props['aria-label'], props.placeholder)} className={`field-control field-textarea ${props.className ?? ''}`.trim()} />
   </label>;
 }
-export function NativeSelect({ label, choices, placeholder, value, onChange, name, className = '', }: SelectHTMLAttributes<HTMLSelectElement> & {
+export function NativeSelect({ label, choices, placeholder, value, onChange, name, className = '', remote, }: SelectHTMLAttributes<HTMLSelectElement> & {
   label?: ReactNode;
   choices: {
     value: string;
     label: string;
   }[];
   placeholder?: string;
+  remote?: { search: string; onSearch: (value: string) => void; loading: boolean; failed: boolean; hasMore: boolean; loadMore: () => void; };
 }) {
   const { language } = useLocale();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -530,7 +531,7 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
   useDismissLayer(open, [wrapperRef], () => setOpen(false));
   const currentValue = typeof value === 'string' ? value : '';
   const active = choices.find((choice) => choice.value === currentValue);
-  const display = active?.label ?? fieldPlaceholder(language, 'select', label, placeholder);
+  const display = active?.label ?? (remote && currentValue ? currentValue : fieldPlaceholder(language, 'select', label, placeholder));
   return <label className="form-field">
     {label && <span className="form-label">
       {label}
@@ -538,6 +539,7 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
     <div className="popover-control" ref={wrapperRef} onKeyDown={event => {
       if (event.key === 'Escape' && open) { event.preventDefault(); setOpen(false); selectTriggerRef.current?.focus(); }
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      if (event.target instanceof HTMLInputElement) return;
       event.preventDefault();
       if (!open) { setOpen(true); return; }
       const options = Array.from(wrapperRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []);
@@ -552,17 +554,26 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
         </span>
         <Icon name="down" size={15} className={`control-icon ${open ? 'rotate' : ''}`} />
       </button>
-      {open && <div className="popover-panel select-panel" role="listbox">
-        {choices.map((choice) => <button type="button" key={choice.value} role="option" aria-selected={choice.value === currentValue} className={`select-option ${choice.value === currentValue ? 'selected' : ''}`} onClick={() => {
-          emitSelectValue(name, choice.value, onChange);
-          setOpen(false);
-          selectTriggerRef.current?.focus();
-        }}>
-          <span>
-            {choice.label}
-          </span>
-          {choice.value === currentValue && <Icon name="check" size={14} />}
-        </button>)}
+      {open && <div className="popover-panel select-panel" onScroll={event => {
+        const panel = event.currentTarget;
+        if (remote && !remote.loading && !remote.failed && remote.hasMore && panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 28) remote.loadMore();
+      }}>
+        {remote && <div className="remote-select-search"><input type="search" className="field-control" aria-label={language === 'vi' ? 'Tìm lựa chọn' : 'Search options'} placeholder={language === 'vi' ? 'Tìm kiếm…' : 'Search…'} value={remote.search} onChange={event => remote.onSearch(event.target.value)} onClick={event => event.stopPropagation()} /></div>}
+        <div role="listbox" aria-label={typeof label === 'string' ? label : undefined} aria-busy={remote?.loading}>
+          {choices.map((choice) => <button type="button" key={choice.value} role="option" aria-selected={choice.value === currentValue} className={`select-option ${choice.value === currentValue ? 'selected' : ''}`} onClick={() => {
+            emitSelectValue(name, choice.value, onChange);
+            setOpen(false);
+            selectTriggerRef.current?.focus();
+          }}>
+            <span>
+              {choice.label}
+            </span>
+            {choice.value === currentValue && <Icon name="check" size={14} />}
+          </button>)}
+        </div>
+        {remote && <div className="remote-select-footer">
+          {remote.loading ? <span role="status">{language === 'vi' ? 'Đang tải…' : 'Loading…'}</span> : remote.failed || remote.hasMore ? <button type="button" className="select-option" onClick={remote.loadMore}>{remote.failed ? (language === 'vi' ? 'Thử lại' : 'Retry') : (language === 'vi' ? 'Tải thêm' : 'Load more')}</button> : !choices.length ? <span role="status">{language === 'vi' ? 'Không có lựa chọn' : 'No options found'}</span> : null}
+        </div>}
       </div>}
     </div>
   </label>;

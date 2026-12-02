@@ -1,7 +1,7 @@
 'use client';
 import { ReservationSkeleton } from '@/components/skeleton';
 import { BookingPayment } from '@/components/booking-payment';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { Icon } from '@/components/icons';
@@ -11,6 +11,9 @@ import { apiRequest } from '@/lib/api-client';
 import { getCustomerToken } from '@/lib/customer-auth';
 import { bookingStatus, getGuestAccess, saveGuestAccess, type BookingRecord, type BookingAccess } from '@/lib/live-data';
 import { money, prettyDate } from '@/lib/data';
+type BookingPage = { items: BookingRecord[]; nextCursor: string | null };
+type Feed = { token?: string; keys: BookingAccess[]; cursor: string | null; ownDone: boolean; guestIndex: number };
+
 export default function ReservationsPage() {
   const { locale } = useI18n();
   const tr = (en: string, vi: string) => locale === 'vi' ? vi : en;
@@ -26,6 +29,12 @@ export default function ReservationsPage() {
   const [lookingUp, setLookingUp] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const feed = useRef<Feed>({ keys: [], cursor: null, ownDone: true, guestIndex: 0 });
+  const fetching = useRef(false);
   const modalRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const lock = useRef(false);
@@ -79,40 +88,70 @@ export default function ReservationsPage() {
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, [selectedCode]);
-  const reload = async (currentToken = getCustomerToken(), keys = getGuestAccess()) => {
-    const run = ++generation.current;
-    setLoading(true);
-    setFailed(false);
-    try {
-      const own = currentToken ? (await apiRequest<BookingRecord[]>('/me/bookings', { token: currentToken, notifications: 'none' })).data : [];
-      const guests = await Promise.allSettled(keys.map(k => apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: k, notifications: 'none' })));
-      if (run !== generation.current)
-        return;
-      const all = [...own, ...guests.flatMap(r => r.status === 'fulfilled' ? [r.value.data] : [])];
-      setBookings([...new Map(all.map(b => [b.code, b])).values()]);
-      setFailed(guests.some(r => r.status === 'rejected'));
+  const fetchPage = useCallback(async (initial = false) => {
+    if (fetching.current) return;
+    const current = feed.current;
+    if (current.ownDone && current.guestIndex >= current.keys.length) {
+      setHasMore(false);
+      if (initial) setLoading(false);
+      return;
     }
-    catch {
+    fetching.current = true;
+    const run = generation.current;
+    if (!initial) setMoreLoading(true);
+    setMoreFailed(false);
+    try {
+      let items: BookingRecord[] = [];
+      if (!current.ownDone && current.token) {
+        const query = current.cursor ? `?cursor=${encodeURIComponent(current.cursor)}` : '';
+        const { data } = await apiRequest<BookingPage>(`/me/bookings${query}`, { token: current.token, notifications: 'none' });
+        if (!Array.isArray(data.items) || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) throw new Error('Invalid page response');
+        items = data.items;
+        current.cursor = data.nextCursor;
+        current.ownDone = data.nextCursor === null;
+      } else {
+        // Saved guest lookups are also batched; do not fan out all saved keys on entry.
+        const keys = current.keys.slice(current.guestIndex, current.guestIndex + 5);
+        const guests = await Promise.allSettled(keys.map(key => apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: key, notifications: 'none' })));
+        items = guests.flatMap(result => result.status === 'fulfilled' ? [result.value.data] : []);
+        current.guestIndex += keys.length;
+        if (run === generation.current && guests.some(result => result.status === 'rejected')) setFailed(true);
+      }
+      if (run !== generation.current) return;
+      setBookings(old => [...new Map([...old, ...items].map(booking => [booking.code, booking])).values()]);
+      setHasMore(!current.ownDone || current.guestIndex < current.keys.length);
+    } catch {
+      if (run !== generation.current) return;
+      if (initial) setFailed(true);
+      else setMoreFailed(true);
+    } finally {
       if (run === generation.current) {
-        setBookings([]);
-        setFailed(true);
+        fetching.current = false;
+        setLoading(false);
+        setMoreLoading(false);
       }
     }
-    finally {
-      if (run === generation.current)
-        setLoading(false);
-    }
-  };
+  }, []);
+  const reload = useCallback(async (currentToken = getCustomerToken(), keys = getGuestAccess()) => {
+    generation.current++;
+    fetching.current = false;
+    feed.current = { token: currentToken, keys, cursor: null, ownDone: !currentToken, guestIndex: 0 };
+    setBookings([]);
+    setFailed(false);
+    setMoreFailed(false);
+    setHasMore(false);
+    setMoreLoading(false);
+    setLoading(true);
+    await fetchPage(true);
+  }, [fetchPage]);
   useEffect(() => {
     lastToken.current = null;
     const sync = () => {
       const current = getCustomerToken();
-      if (lastToken.current === current)
-        return;
+      if (lastToken.current === current) return;
       lastToken.current = current;
       const keys = getGuestAccess();
       setToken(current);
-      setBookings([]);
       setAccess(keys);
       setSelected(null);
       setDialog(null);
@@ -120,11 +159,23 @@ export default function ReservationsPage() {
     };
     sync();
     window.addEventListener('dylan-storage', sync);
+    window.addEventListener('storage', sync);
     return () => {
       generation.current++;
+      fetching.current = false;
       window.removeEventListener('dylan-storage', sync);
+      window.removeEventListener('storage', sync);
     };
-  }, []);
+  }, [reload]);
+  useEffect(() => {
+    const target = sentinel.current;
+    if (!target || !hasMore || loading || moreLoading || moreFailed || selectedCode || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void fetchPage();
+    }, { rootMargin: '0px 0px 100px 0px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, loading, moreLoading, moreFailed, selectedCode, fetchPage, bookings.length]);
   const run = async (fn: () => Promise<void>) => {
     if (lock.current)
       return;
@@ -155,6 +206,16 @@ export default function ReservationsPage() {
       } finally { setLookingUp(false); }
     });
   };
+  const refreshBooking = async (code: string) => {
+    const run = generation.current;
+    const key = getGuestAccess().find(item => item.code === code);
+    const refreshed = key
+      ? (await apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: key, notifications: 'errors' })).data
+      : (await apiRequest<BookingRecord>(`/me/bookings/${encodeURIComponent(code)}`, { token: getCustomerToken() })).data;
+    if (run !== generation.current) return;
+    setBookings(old => old.map(item => item.code === code ? refreshed : item));
+    setSelected(current => current?.code === code ? refreshed : current);
+  };
   const mutate = (e: FormEvent) => {
     e.preventDefault();
     if (!selected || !dialog || (dialog === 'cancel' && cancelClosed))
@@ -166,7 +227,7 @@ export default function ReservationsPage() {
       setDialog(null);
       setSelected(null);
       setReason('');
-      await reload();
+      try { await refreshBooking(selected.code); } catch { await reload(); }
     });
   };
   const roomName = (b: BookingRecord) => locale === 'vi' ? b.roomType.nameVi : b.roomType.nameEn;
@@ -191,7 +252,7 @@ export default function ReservationsPage() {
         {failed && <p role="alert">
           {tr('Some reservations could not be loaded. Retry or use your private lookup key.', 'Không tải được một số đặt phòng. Thử lại hoặc dùng mã tra cứu riêng.')}
         </p>}
-        {!loading && !bookings.length && !failed && <div className="border border-line bg-paper p-7">
+        {!loading && !bookings.length && !failed && !hasMore && <div className="border border-line bg-paper p-7">
           <p>
             {!token && !access.length ? tr('Sign in to view your account reservations, or use your private lookup key.', 'Đăng nhập để xem các đặt phòng trong tài khoản hoặc sử dụng mã tra cứu riêng.') : tr('No reservations found.', 'Chưa có đặt phòng.')}
           </p>
@@ -228,6 +289,9 @@ export default function ReservationsPage() {
             </button>
           </div>
         </article>)}
+        {!loading && hasMore && <div ref={sentinel} className="reservation-load-more" aria-busy={moreLoading}>
+          {moreLoading ? <><ReservationSkeleton count={1} /><p role="status" className="text-sm text-muted">{tr('Loading more reservations…', 'Đang tải thêm đặt phòng…')}</p></> : <button type="button" className="btn-outline" onClick={() => void fetchPage()}>{moreFailed ? tr('Retry loading more', 'Thử tải thêm lần nữa') : tr('Load more', 'Tải thêm')}</button>}
+        </div>}
         {selected && createPortal(
           <div className="reservation-modal-overlay" onClick={event => { if (event.target === event.currentTarget) closeDetails(); }}>
             <section ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="reservation-modal-title" tabIndex={-1} className="reservation-modal">
@@ -271,10 +335,7 @@ export default function ReservationsPage() {
                 </div>}
                 <BookingPayment booking={selected} lookupToken={access.find(x => x.code === selected.code)?.lookupToken} onRefresh={async () => {
                   try {
-                    const key = access.find(x => x.code === selected.code);
-                    const refreshed = key ? (await apiRequest<BookingRecord>('/bookings/lookup', { method: 'POST', body: key, notifications: 'errors' })).data : (await apiRequest<BookingRecord[]>('/me/bookings', { token: getCustomerToken() })).data.find(x => x.code === selected.code);
-                    if (refreshed) setSelected(current => current?.code === refreshed.code ? refreshed : current);
-                    await reload();
+                    await refreshBooking(selected.code);
                   } catch { /* shared client reports error */ }
                 }} />
                 <div className="flex gap-3 flex-wrap">
@@ -341,7 +402,7 @@ export default function ReservationsPage() {
           document.body,
         )}
       </div>
-      <aside className="self-start border border-line bg-paper p-6">
+      <aside className="reservation-lookup self-start border border-line bg-paper p-6">
         <Eyebrow>
           {tr('FIND A RESERVATION', 'TRA CỨU ĐẶT PHÒNG')}
         </Eyebrow>

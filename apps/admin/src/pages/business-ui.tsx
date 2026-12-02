@@ -1,3 +1,4 @@
+import { RemoteSelect, type OptionSource } from '../components/remote-select';
 import { pageMeta, type PageControl, type PageResult } from '../lib/pagination';
 import { Skeleton, LoadingRegion, TableSkeleton, DetailSkeleton, MetricSkeleton, CalendarSkeleton, PlanSkeleton } from '../components/skeleton';
 import { MoneyInput } from '../components/money-input';
@@ -207,6 +208,7 @@ export type Field = {
   max?: number;
   maxLength?: number;
   visibleWhen?: { key: string; value: string };
+  optionSource?: OptionSource;
   choices?: {
     value: string;
     label: Localized | string;
@@ -382,7 +384,7 @@ function ActionDialog({ action, onClose, onDone }: {
     return (f.kind === 'images' || f.kind === 'service-image') ? (<ImageUpload multiple={f.kind === 'images'} key={f.key} label={label} images={str(value).split('\n').filter(Boolean)} busy={busy} onFiles={files => upload(f.key, files)} onImagesChange={images => change(f.key, images.join('\n'))} onInvalid={message => notify(message, true)} />) : f.kind === 'check' ? <label className="live-check" key={f.key}>
       <input type="checkbox" checked={Boolean(value)} onChange={e => change(f.key, e.target.checked)} />
       {label}
-    </label> : f.kind === 'select' ? <NativeSelect key={f.key} label={label} value={str(value)} choices={(f.choices ?? []).map(c => ({ value: c.value, label: t(c.label) }))} onChange={e => change(f.key, e.target.value)} /> : f.kind === 'textarea' ? <TextArea key={f.key} label={label} value={str(value)} maxLength={f.maxLength} required={f.required !== false} onChange={e => change(f.key, e.target.value)} /> : <TextInput key={f.key} label={label} type={f.kind ?? 'text'} value={str(value)} required={f.required !== false} min={dateMinimum ?? f.minDate ?? f.min} max={f.maxDate ?? f.max} maxLength={f.maxLength} step={f.kind === 'number' ? 1 : undefined} onChange={e => change(f.key, e.target.value)} />;
+    </label> : f.kind === 'select' ? (f.optionSource ? <RemoteSelect key={f.key} source={f.optionSource} label={label} value={str(value)} choices={(f.choices ?? []).map(c => ({ value: c.value, label: t(c.label) }))} onChange={e => change(f.key, e.target.value)} /> : <NativeSelect key={f.key} label={label} value={str(value)} choices={(f.choices ?? []).map(c => ({ value: c.value, label: t(c.label) }))} onChange={e => change(f.key, e.target.value)} />) : f.kind === 'textarea' ? <TextArea key={f.key} label={label} value={str(value)} maxLength={f.maxLength} required={f.required !== false} onChange={e => change(f.key, e.target.value)} /> : <TextInput key={f.key} label={label} type={f.kind ?? 'text'} value={str(value)} required={f.required !== false} min={dateMinimum ?? f.minDate ?? f.min} max={f.maxDate ?? f.max} maxLength={f.maxLength} step={f.kind === 'number' ? 1 : undefined} onChange={e => change(f.key, e.target.value)} />;
   };
   const pairs: Record<string, string> = { startDate: 'endDate', checkIn: 'checkOut', startsAt: 'endsAt' };
   const renderedFields: ReactNode[] = [];

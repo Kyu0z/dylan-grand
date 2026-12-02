@@ -81,7 +81,7 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
       // A late response from a previous session must not log out a new user.
       if (!detail || detail.token !== getCustomerToken()) return;
       signOutCustomer();
-      if (detail.path === '/me/bookings' && path === '/reservations') {
+      if ((detail.path === '/me/bookings' || detail.path.startsWith('/me/bookings?') || detail.path.startsWith('/me/bookings/')) && path === '/reservations') {
         notify('error', locale === 'vi' ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' : 'Your session has expired. Please sign in again.');
         router.replace('/account');
       }
