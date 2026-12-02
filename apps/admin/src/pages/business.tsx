@@ -243,7 +243,6 @@ function Pricing() {
   const [calendarDetail, setCalendarDetail] = useState<Row | null>(null);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
-  useEffect(() => { const fn = () => setCode(new URLSearchParams(window.location.search).get('reservation') ?? ''); window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
   const [optionsRevision, setOptionsRevision] = useState(0);
   const types = rows(d.data?.roomTypes);
   const code = types.some(r => rcode(r) === selectedType) ? selectedType : rcode(types[0] ?? {});
