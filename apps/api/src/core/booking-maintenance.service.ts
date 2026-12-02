@@ -22,7 +22,8 @@ export class BookingMaintenanceService implements OnModuleInit, OnModuleDestroy 
     this.running = true;
     try {
       await this.bookings.expirePendingHolds();
-      // No-show is a manual Front Desk operation; pending payment holds still expire automatically.
+      // No-show is manual; this only records an eligible-arrival notification.
+      await this.bookings.notifyEligibleNoShows().catch(() => this.logger.warn('Unable to record arrival notifications; will retry.'));
       if (transactionEmailsEnabled()) {
         // A crash after submitting an email is ambiguous. Do not resend blindly.
         const cutoff = new Date(Date.now() - 10 * 60_000);

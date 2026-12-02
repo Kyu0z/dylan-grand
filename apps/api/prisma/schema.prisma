@@ -88,6 +88,7 @@ model User {
   staffSessionVersion Int @default(0)
   bookings     Booking[]
   guestProfile Guest?
+  adminEventReads AdminEventRead[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 }
@@ -393,4 +394,29 @@ model OnlineRefundRequest {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([paymentOrderId, status])
+}
+
+model AdminEvent {
+  id           BigInt           @id @default(autoincrement())
+  kind         String
+  scope        String
+  bookingCode  String?
+  roomNumber   String?
+  audience     String[]
+  notification Boolean         @default(false)
+  dedupKey     String?          @unique
+  createdAt    DateTime         @default(now())
+  reads        AdminEventRead[]
+  @@index([notification, id])
+  @@index([createdAt])
+}
+
+model AdminEventRead {
+  eventId BigInt
+  userId  String
+  event   AdminEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt  DateTime   @default(now())
+  @@id([eventId, userId])
+  @@index([userId])
 }

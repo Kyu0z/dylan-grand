@@ -522,6 +522,20 @@ export class BookingService {
     };
   }
 
+  // Notify only; the receptionist still owns the manual no-show operation.
+  async notifyEligibleNoShows() {
+    const today = new Date(`${hotelToday()}T00:00:00.000Z`);
+    const bookings = await this.db.booking.findMany({ where: { status: 'CONFIRMED', checkIn: { lte: today } }, select: { id: true, code: true, status: true, ratePlan: true, paymentPolicySnapshot: true, totalVnd: true, checkIn: true, checkOut: true, expectedArrivalAt: true, noShowDeadlineAt: true, lateArrivalNote: true, updatedAt: true, payments: { select: { kind: true, amountVnd: true } } } });
+    for (const booking of bookings) {
+      const paidVnd = booking.payments.reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
+      const state = arrivalState({ ...booking, paidVnd });
+      if (!state.canNoShow) continue;
+      const key = `no-show:${booking.id}:${state.noShowEligibleAt.toISOString()}`;
+      await this.db.$executeRaw`INSERT INTO "AdminEvent" (kind, scope, "bookingCode", audience, notification, "dedupKey")
+        SELECT 'NO_SHOW_DUE', 'booking', ${booking.code}, ARRAY['ADMIN','MANAGER','RECEPTIONIST'], true, ${key} FROM "Booking" WHERE id = ${booking.id} AND status = 'CONFIRMED' AND "updatedAt" = ${booking.updatedAt} ON CONFLICT ("dedupKey") DO NOTHING`;
+    }
+  }
+
   async pagedFrontDesk(request: PageRequest, tab: string, search = '') {
     await this.expirePendingHolds();
     const today = hotelToday();
@@ -537,16 +551,19 @@ export class BookingService {
       const counts: Record<string, number> = Object.fromEntries(await Promise.all(Object.entries(filters).map(async ([key, where]) => [key, await tx.booking.count({ where })] as const)));
       const arrivals = (await tx.booking.findMany({ where: filters.arrivals, include: bookingInclude, orderBy: [{ checkIn: 'asc' }, { id: 'asc' }] })).map(b => this.safeBooking(b));
       counts.awaitingNoShow = arrivals.filter(row => row.arrival.canNoShow).length;
+      const now = Date.now();
+      const boundaries = arrivals.flatMap(row => [row.arrival.noShowEligibleAt, row.arrival.holdUntil, snapshot(row.paymentPolicySnapshot)?.checkInAt].map(value => value ? typeof value === 'string' ? Date.parse(value) : value.valueOf() : NaN)).filter(value => Number.isFinite(value) && value > now);
+      const nextBoundaryAt = boundaries.length ? new Date(Math.min(...boundaries)).toISOString() : null;
       const needle = search.trim().toLowerCase();
       const matches = (row: typeof arrivals[number]) => [row.code, row.guest.name, row.room.number].some(value => value.toLowerCase().includes(needle));
       if (tab === 'arrivals') {
         const ordered = arrivals.filter(matches).sort((a, b) => Number(b.arrival.canNoShow) - Number(a.arrival.canNoShow) || (a.arrival.canNoShow && b.arrival.canNoShow ? a.arrival.noShowEligibleAt.valueOf() - b.arrival.noShowEligibleAt.valueOf() : 0));
         const page = await paginate(request, async () => ordered.length, async (skip, take) => ordered.slice(skip, skip + take));
-        return { ...page, counts, date: today };
+        return { ...page, counts, date: today, nextBoundaryAt };
       }
       const where: Prisma.BookingWhereInput = needle ? { AND: [filters[tab], { OR: [{ code: { contains: search.trim(), mode: 'insensitive' } }, { guest: { name: { contains: search.trim(), mode: 'insensitive' } } }, { room: { number: { contains: search.trim(), mode: 'insensitive' } } }] }] } : filters[tab];
       const page = await paginate(request, () => needle ? tx.booking.count({ where }) : Promise.resolve(counts[tab]), async (skip, take) => (await tx.booking.findMany({ where, include: bookingInclude, orderBy: [{ checkIn: 'asc' }, { id: 'asc' }], skip, take })).map(b => this.safeBooking(b)));
-      return { ...page, counts, date: today };
+      return { ...page, counts, date: today, nextBoundaryAt };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 

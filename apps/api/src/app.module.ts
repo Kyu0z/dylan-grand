@@ -1,3 +1,4 @@
+import { RealtimeModule } from './realtime/realtime.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './common/auth/auth.guard';
@@ -8,7 +9,7 @@ import { CustomerModule } from './modules/customer/customer.module';
 import { SharedModule } from './modules/shared/shared.module';
 
 @Module({
-  imports: [DatabaseModule, CoreModule, SharedModule, CustomerModule, AdminModule],
+  imports: [DatabaseModule, CoreModule, SharedModule, CustomerModule, AdminModule, RealtimeModule],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })
-export class AppModule {}
+export class AppModule { }

@@ -3,6 +3,7 @@ import 'dotenv/config';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { RealtimeService } from './realtime/realtime.service';
 import { AppModule } from './app.module';
 import { API_MESSAGE_HEADER, ApiExceptionFilter, ApiMessageInterceptor } from './common/http/api-messages';
 import { SWAGGER_TAGS } from './swagger/swagger-tags';
@@ -87,6 +88,9 @@ async function bootstrap(): Promise<void> {
   }
 
   const port = Number(process.env.PORT ?? 4000);
+  await app.init();
+  app.get(RealtimeService).attach(app.getHttpServer(), origins);
+  app.enableShutdownHooks();
   await app.listen(port, '0.0.0.0');
 }
 

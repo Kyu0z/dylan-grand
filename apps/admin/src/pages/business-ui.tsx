@@ -1,3 +1,4 @@
+import { useLiveRefresh, useBookingStale, usePeerList } from '../lib/realtime';
 import { RemoteSelect, type OptionSource } from '../components/remote-select';
 import { pageMeta, type PageControl, type PageResult } from '../lib/pagination';
 import { Skeleton, LoadingRegion, TableSkeleton, DetailSkeleton, MetricSkeleton, CalendarSkeleton, PlanSkeleton } from '../components/skeleton';
@@ -75,35 +76,54 @@ export function Cash({ value }: {
     {formatMoney(num(value), language)}
   </>;
 }
-export function useData<T>(path: string | null) {
+type DataOptions = { keepPreviousData?: boolean; refreshKey?: number; live?: boolean };
+export function useData<T>(path: string | null, { keepPreviousData = true, refreshKey = 0, live = true }: DataOptions = {}) {
   const { api } = useAdminAuth();
   const [state, setState] = useState<{
     path: string | null;
+    requestKey: string;
     data: T | null;
     loading: boolean;
+    refreshing: boolean;
     failed: boolean;
-  }>({ path: null, data: null, loading: true, failed: false });
+    refreshFailed: boolean;
+    revision: number;
+  }>({ path: null, requestKey: '', data: null, loading: true, refreshing: false, failed: false, refreshFailed: false, revision: 0 });
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion(n => n + 1), []);
+  useLiveRefresh(path, reload, live);
+  const requestKey = `${version}:${refreshKey}`;
   useEffect(() => {
     let active = true;
     if (!path) {
-      setState({ path, data: null, loading: false, failed: false });
+      setState(previous => ({ ...previous, path, requestKey, data: null, loading: false, refreshing: false, failed: false, refreshFailed: false }));
       return;
     }
-    setState({ path, data: null, loading: true, failed: false });
-    api<T>(path).then(data => {
+    setState(previous => {
+      const retain = keepPreviousData && previous.path === path && previous.data !== null;
+      return { ...previous, path, requestKey, data: retain ? previous.data : null, loading: !retain, refreshing: retain, failed: false, refreshFailed: false };
+    });
+    api<T>(path, keepPreviousData ? { silentError: true } : undefined).then(data => {
       if (active)
-        setState({ path, data, loading: false, failed: false });
+        setState(previous => ({ path, requestKey, data, loading: false, refreshing: false, failed: false, refreshFailed: false, revision: previous.revision + 1 }));
     }).catch(() => {
       if (active)
-        setState({ path, data: null, loading: false, failed: true });
+        setState(previous => {
+          const retain = keepPreviousData && previous.path === path && previous.data !== null;
+          return { ...previous, path, requestKey, data: retain ? previous.data : null, loading: false, refreshing: false, failed: !retain, refreshFailed: retain };
+        });
     });
-    return () => {
-      active = false;
-    };
-  }, [api, path, version]);
-  return { ...(state.path === path ? state : { path, data: null, loading: Boolean(path), failed: false }), reload };
+    return () => { active = false; };
+  }, [api, path, requestKey, keepPreviousData]);
+  const samePath = state.path === path;
+  const retained = samePath && keepPreviousData && state.data !== null;
+  const pending = samePath && state.requestKey !== requestKey;
+  return {
+    ...(samePath ? state : { path, requestKey, data: null, loading: Boolean(path), refreshing: false, failed: false, refreshFailed: false, revision: state.revision }),
+    loading: Boolean(path) && (!samePath || state.loading || (pending && !retained)),
+    refreshing: Boolean(path) && samePath && (state.refreshing || (pending && retained)),
+    reload,
+  };
 }
 // Keep server page state outside DataState so loading, refresh, and mutations do not reset it.
 export function useDebouncedText(value: string, delay = 250) {
@@ -114,14 +134,14 @@ export function useDebouncedText(value: string, delay = 250) {
   }, [value, delay]);
   return debounced;
 }
-export function usePagedData(path: string | null, filters: Record<string, string> = {}) {
+export function usePagedData(path: string | null, filters: Record<string, string> = {}, { initialPageSize = 5, keepPreviousData = true }: { initialPageSize?: number; keepPreviousData?: boolean } = {}) {
   const filterKey = new URLSearchParams(filters).toString();
-  const [selection, setSelection] = useState({ page: 1, pageSize: 5, filterKey });
+  const [selection, setSelection] = useState({ page: 1, pageSize: initialPageSize, filterKey });
   const page = selection.filterKey === filterKey ? selection.page : 1;
   const params = new URLSearchParams(filterKey);
   params.set('page', String(page));
   params.set('pageSize', String(selection.pageSize));
-  const d = useData<PageResult<Row> & { counts?: Record<string, number> }>(path ? `${path}?${params}` : null);
+  const d = useData<PageResult<Row> & { counts?: Record<string, number>; nextBoundaryAt?: string | null }>(path ? `${path}?${params}` : null, { keepPreviousData });
   const meta = d.data?.pagination ?? pageMeta(0, 1, selection.pageSize);
   useEffect(() => {
     if (selection.filterKey !== filterKey || (d.data && page !== meta.page)) {
@@ -218,6 +238,8 @@ export const field = (key: string, en: string, vi: string, props: Omit<Field, 'k
 export const options = (values: string[]) => values.map(value => ({ value, label: statusText[value] ?? value }));
 export type Values = Record<string, string | number | boolean>;
 export type Action = {
+  bookingCode?: string;
+  presenceOperation?: string;
   title: Localized;
   fields: Field[];
   run: (v: Values, requestId: string) => Promise<unknown>;
@@ -245,7 +267,7 @@ export function createDeleteAction({ title, target, run }: {
 export function useAction(reload: () => void) {
   const [action, setAction] = useState<Action | null>(null);
   return {
-    open: setAction, dialog: action ? <ActionDialog key={action.title.en} action={action} onClose={() => setAction(null)} onDone={() => {
+    actionState: action, open: setAction, dialog: action ? <ActionDialog key={action.title.en} action={action} onClose={() => setAction(null)} onDone={() => {
       setAction(null);
       reload();
     }} /> : null
@@ -258,6 +280,11 @@ function ActionDialog({ action, onClose, onDone }: {
 }) {
   const { t } = useLocale();
   const { notify, api } = useAdminAuth();
+  const modalPeers = usePeerList(action.bookingCode ?? '');
+  const liveRevision = useBookingStale(action.bookingCode ?? '');
+  const [reviewedRevision, setReviewedRevision] = useState(0);
+  const changed = liveRevision !== reviewedRevision;
+  const financial = ['payment', 'refund'].includes(action.presenceOperation ?? '');
   const [values, setValues] = useState<Values>(() => Object.fromEntries(action.fields.map(f => [f.key, f.initial ?? (f.kind === 'check' ? false : '')])));
   const visibleFields = action.fields.filter(f => !f.visibleWhen || values[f.visibleWhen.key] === f.visibleWhen.value);
   const [busy, setBusy] = useState(false);
@@ -267,7 +294,7 @@ function ActionDialog({ action, onClose, onDone }: {
   const lastPayload = useRef('');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (lock.current)
+    if (lock.current || changed)
       return;
     for (const f of visibleFields) {
       const v = values[f.key];
@@ -407,13 +434,15 @@ function ActionDialog({ action, onClose, onDone }: {
       {action.deleteTarget === undefined && (action.detail || action.fields.length === 0) && <p className="action-description">
         {t(action.detail ?? L(`Confirm: ${action.title.en.toLowerCase()}.`, `Xác nhận: ${action.title.vi.toLowerCase()}.`))}
       </p>}
+      {!!modalPeers.length && <div className="live-change-warning">{t(L('Other staff are working on this reservation.', 'Nhân viên khác đang thao tác trên đặt phòng này.'))} {modalPeers.map(peer => peer.name).join(', ')}</div>}
+      {changed && <div className="live-change-warning" role="alert">{t(L('This reservation changed while you were editing. Check the updated details before continuing.', 'Đặt phòng đã thay đổi trong lúc thao tác. Kiểm tra thông tin mới trước khi tiếp tục.'))}<Button type="button" variant="secondary" onClick={() => financial ? onClose() : setReviewedRevision(liveRevision)}>{t(financial ? L('Close and reopen with current balance', 'Đóng và mở lại theo số dư mới') : L('I reviewed the change', 'Đã kiểm tra thay đổi'))}</Button></div>}
       {renderedFields}
       {action.pricingPreview && <div className="pricing-preview"><strong>{t(L('Rate preview', 'Xem trước giá'))}</strong><span>{t(L('Applicable days', 'Số ngày áp dụng'))}: {Math.max(0, Math.floor((Date.parse(str(values.endDate)) - Date.parse(str(values.startDate))) / 86400000) + 1) || 0}</span><span>{t(L('Nightly rate', 'Giá mỗi đêm'))}: <Cash value={values.amountVnd} /></span></div>}
       <div className="live-actions">
         <Button type="button" variant="secondary" disabled={busy || generating} onClick={onClose}>
           {t(L('Cancel', 'Hủy'))}
         </Button>
-        <Button type="submit" variant={action.danger ? 'danger' : 'primary'} disabled={busy || generating}>
+        <Button type="submit" variant={action.danger ? 'danger' : 'primary'} disabled={busy || generating || changed}>
           {t(busy ? L('Processing…', 'Đang xử lý…') : action.confirmLabel ?? L('Confirm', 'Xác nhận'))}
         </Button>
       </div>

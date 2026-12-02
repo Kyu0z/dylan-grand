@@ -1,3 +1,4 @@
+import { useBookingStale, usePeerList } from '../lib/realtime';
 import { useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, Icon, Modal, TextArea } from '../components/ui';
 import { useAdminAuth } from '../lib/admin-auth';
@@ -53,7 +54,7 @@ function Field({ label, children, wide = false }: { label: ReactNode; children: 
 const operations: Record<string, Localized> = {
   CHANGE_ROOM: L('Room transfer', 'Chuyển phòng'), CHECK_IN: L('Check-in', 'Nhận phòng'), CHECK_OUT: L('Check-out', 'Trả phòng'), EXTEND_STAY: L('Stay extension', 'Gia hạn lưu trú'), MARK_NO_SHOW: L('No-show recorded', 'Xác nhận không đến'), EXPECTED_LATE_ARRIVAL: L('Arrival time agreed', 'Thống nhất giờ đến'), ARRIVAL_CONTACT_RECORDED: L('Arrival contact recorded', 'Ghi nhận liên hệ'), RECORD_MANUAL_PAYMENT: L('Payment recorded', 'Ghi nhận thu tiền'), FOLIO_ADJUSTMENT: L('Folio adjustment', 'Điều chỉnh công nợ'), CONFIRM_BOOKING: L('Reservation confirmed', 'Xác nhận đặt phòng'), CANCEL_BOOKING: L('Reservation cancelled', 'Hủy đặt phòng'), HOTEL_CANCEL_BOOKING: L('Hotel cancellation', 'Khách sạn hủy'),
 };
-export function FrontDeskDetail({ booking: r, tab, clock, onAction }: { booking: Row; tab: FrontDeskTab; clock: number; onAction: (operation: string) => void }) {
+export function FrontDeskDetail({ booking: r, tab, clock, actionsDisabled = false, onAction }: { booking: Row; tab: FrontDeskTab; clock: number; actionsDisabled?: boolean; onAction: (operation: string) => void }) {
   const { t, language } = useLocale();
   const vi = language === 'vi';
   const tr = (en: string, vn: string) => t(L(en, vn));
@@ -75,7 +76,7 @@ export function FrontDeskDetail({ booking: r, tab, clock, onAction }: { booking:
   const balance = num(r.balanceVnd);
   const canCheckIn = state.canCheckIn === true && r.roomReady === true;
   const canCheckOut = inHouse && balance === 0 && !pending.length;
-  const action = (operation: string, label: Localized, icon: string, variant: 'primary' | 'secondary' | 'danger' = 'secondary', disabled = false) => <Button icon={icon} variant={variant} disabled={disabled} onClick={() => onAction(operation)}>{t(label)}</Button>;
+  const action = (operation: string, label: Localized, icon: string, variant: 'primary' | 'secondary' | 'danger' = 'secondary', disabled = false) => <Button icon={icon} variant={variant} disabled={disabled || actionsDisabled} onClick={() => onAction(operation)}>{t(label)}</Button>;
   const folio = `/payments?reservation=${encodeURIComponent(str(r.code))}`;
   const checkout = action('check-out', L('Check out', 'Trả phòng'), 'door', 'primary', !canCheckOut);
   const choice = initialChoice(r);
@@ -114,12 +115,14 @@ export function NoShowDialog({ booking, onClose, onDone }: { booking: Row; onClo
   const { t } = useLocale();
   const { api } = useAdminAuth();
   const [reason, setReason] = useState('');
+  const peers = usePeerList(str(booking.code));
+  const changed = useBookingStale(str(booking.code), str(obj(booking.room).number)) > 0;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const lock = useRef(false);
   const charge = num(booking.noShowChargeVnd), paid = num(booking.paidVnd);
   const confirm = async () => {
-    if (lock.current || failed || reason.trim().length < 3) return;
+    if (lock.current || failed || changed || reason.trim().length < 3) return;
     lock.current = true;
     setBusy(true);
     try {
@@ -129,10 +132,10 @@ export function NoShowDialog({ booking, onClose, onDone }: { booking: Row; onClo
     finally { lock.current = false; setBusy(false); }
   };
   return <Modal title={t(L('Confirm no-show', 'Xác nhận không đến'))} onClose={() => { if (!lock.current) onClose(); }} footer={<>
-    <Button variant="secondary" disabled={busy} onClick={failed ? onDone : onClose}>{t(failed ? L('Refresh reservation', 'Tải lại đặt phòng') : L('Cancel', 'Hủy'))}</Button>
-    <Button variant="danger" disabled={busy || failed || reason.trim().length < 3} onClick={() => void confirm()}>{t(L('Confirm no-show', 'Xác nhận không đến'))}</Button>
+    <Button variant="secondary" disabled={busy} onClick={failed || changed ? onDone : onClose}>{t(failed || changed ? L('Refresh reservation', 'Tải lại đặt phòng') : L('Cancel', 'Hủy'))}</Button>
+    <Button variant="danger" disabled={busy || failed || changed || reason.trim().length < 3} onClick={() => void confirm()}>{t(L('Confirm no-show', 'Xác nhận không đến'))}</Button>
   </>}>
-    <div className="fd-detail-stack"><p>{str(obj(booking.guest).name)} · {str(booking.code)} · {t(plan(booking))} · {t(choiceText(booking))}</p>
+    <div className="fd-detail-stack">{!!peers.length && <p className="live-change-warning">{t(L('Other staff are viewing or editing this reservation.', 'Nhân viên khác đang xem hoặc thao tác trên đặt phòng này.'))} {peers.map(peer => peer.name).join(', ')}</p>}<p>{str(obj(booking.guest).name)} · {str(booking.code)} · {t(plan(booking))} · {t(choiceText(booking))}</p>
       <div className="fd-charge-list">
         <div><span>{t(L('Net payments received', 'Đã thu ròng'))}</span><strong><Cash value={paid} /></strong></div>
         <div><span>{t(L('Applicable retained charge', 'Khoản giữ lại theo chính sách'))}</span><strong><Cash value={charge} /></strong></div>
@@ -141,7 +144,7 @@ export function NoShowDialog({ booking, onClose, onDone }: { booking: Row; onClo
       </div>
       <p>{t(L('Confirming releases the room. Refunds are not sent automatically; fulfilled services and historical terms are included in the server-calculated charge.', 'Xác nhận sẽ giải phóng phòng. Không tự động hoàn tiền; khoản giữ lại do máy chủ tính theo dịch vụ đã cung cấp và điều khoản của đặt phòng.'))}</p>
       <TextArea label={t(L('Reason', 'Lý do'))} value={reason} maxLength={300} disabled={busy || failed} onChange={event => setReason(event.target.value)} />
-      {failed && <p role="alert">{t(L('Refresh before confirming again.', 'Tải lại đặt phòng trước khi xác nhận lại.'))}</p>}
+      {(failed || changed) && <p role="alert">{t(L('Refresh before confirming again.', 'Tải lại đặt phòng trước khi xác nhận lại.'))}</p>}
     </div>
   </Modal>;
 }

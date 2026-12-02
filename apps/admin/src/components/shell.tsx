@@ -1,3 +1,4 @@
+import { NotificationCenter } from './notification-center';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { nav, L, type NavEntry } from '../lib/domain';
 import { useLocale } from '../lib/locale';
@@ -19,18 +20,20 @@ function getPath() { return window.location.pathname.replace(/\/$/, '') || '/das
 export function useAdminPath() {
   const [path, setPath] = useState(getPath);
   useEffect(() => {
-    const handler = () => setPath(getPath());
+    const handler = () => { setPath(getPath()); window.dispatchEvent(new Event('dgh:route-target')); };
     window.addEventListener('popstate', handler);
     return () => window.removeEventListener('popstate', handler);
   }, []);
   const go = useCallback((url: string, replace = false) => {
-    if (url === path)
-      return;
+    const next = new URL(url, window.location.origin);
+    if (next.origin !== window.location.origin) return;
+    if (url === window.location.pathname + window.location.search) return;
     if (replace) window.history.replaceState({}, '', url);
     else window.history.pushState({}, '', url);
-    setPath(url);
+    setPath(next.pathname);
+    window.dispatchEvent(new Event('dgh:route-target'));
     window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [path]);
+  }, []);
   return { path, go };
 }
 export function AdminShell({ path, go, children, legacyDialog, routeError }: {
@@ -211,6 +214,7 @@ export function AdminShell({ path, go, children, legacyDialog, routeError }: {
             label={t(L('Switch color theme', 'Đổi giao diện sáng tối'))}
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
           />
+          <NotificationCenter go={go} />
           <span className="topbar-separator" />
           <button
             type="button"

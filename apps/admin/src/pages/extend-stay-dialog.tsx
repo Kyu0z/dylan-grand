@@ -1,3 +1,4 @@
+import { useBookingStale, usePeerList } from '../lib/realtime';
 import { useRef, useState } from 'react';
 import { Badge, Button, Icon, Modal, TextInput } from '../components/ui';
 import { Skeleton } from '../components/skeleton';
@@ -32,6 +33,9 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
   const maximum = plusDays(date(booking.checkIn), 30);
   const [newDate, setNewDate] = useState(minimum);
   const [agreed, setAgreed] = useState(false);
+  const liveRevision = useBookingStale(str(booking.code), str(obj(booking.room).number), true);
+  const peers = usePeerList(str(booking.code));
+  const [quoteRevision, setQuoteRevision] = useState(-1);
   const [quote, setQuote] = useState<ExtensionQuote | null>(null);
   const [busy, setBusy] = useState<'quote' | 'confirm' | null>(null);
   const [failed, setFailed] = useState(false);
@@ -48,6 +52,7 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
     try {
       const result = await api<ExtensionQuote>(`${base}/extend/quote`, { method: 'POST', body: { checkOut: newDate }, silentSuccess: true });
       setQuote(result);
+      setQuoteRevision(liveRevision);
     } catch {
       setFailed(true);
     } finally {
@@ -56,7 +61,7 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
     }
   };
   const confirm = async () => {
-    if (!agreed || !quote || quote.newCheckOut !== newDate || !valid || lock.current) return;
+    if (!agreed || !quote || quoteRevision !== liveRevision || quote.newCheckOut !== newDate || !valid || lock.current) return;
     lock.current = true;
     setBusy('confirm');
     setFailed(false);
@@ -75,9 +80,10 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
   const roomType = obj(booking.roomType);
   return <Modal title={t(L('Extend stay', 'Gia hạn lưu trú'))} width="lg" onClose={() => { if (!lock.current) onClose(); }} footer={<>
     <Button variant="secondary" disabled={Boolean(busy)} onClick={onClose}>{t(L('Cancel', 'Hủy'))}</Button>
-    <Button disabled={!agreed || !quote || !valid || Boolean(busy) || quote.newCheckOut !== newDate} onClick={() => void confirm()}>{t(busy === 'confirm' ? L('Confirming…', 'Đang xác nhận…') : L('Confirm extension', 'Xác nhận gia hạn'))}</Button>
+    <Button disabled={!agreed || !quote || quoteRevision !== liveRevision || !valid || Boolean(busy) || quote.newCheckOut !== newDate} onClick={() => void confirm()}>{t(busy === 'confirm' ? L('Confirming…', 'Đang xác nhận…') : L('Confirm extension', 'Xác nhận gia hạn'))}</Button>
   </>}>
     <div className="fd-extension">
+      {!!peers.length && <p className="live-change-warning">{t(L('Other staff are viewing or editing this reservation.', 'Nhân viên khác đang xem hoặc thao tác trên đặt phòng này.'))} {peers.map(peer => peer.name).join(', ')}</p>}
       <div className="fd-detail-heading"><div><strong>{str(obj(booking.guest).name)}</strong><small>{str(booking.code)} · {str(roomType[language === 'vi' ? 'nameVi' : 'nameEn']) || str(roomType.code)} · {t(L('Room', 'Phòng'))} {str(obj(booking.room).number)}</small></div></div>
       <p>{t(L('Rate plan', 'Gói giá'))}: {t(booking.ratePlan === 'NON_REFUNDABLE' ? L('Non-refundable', 'Không hoàn tiền') : L('Flexible', 'Linh hoạt'))}</p>
       <div className="fd-extension-dates">
@@ -87,7 +93,8 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
       {minimum > maximum ? <p role="alert" className="fd-warning">{t(L('No extension is available within the 30-night stay limit.', 'Không thể gia hạn trong giới hạn 30 đêm lưu trú.'))}</p> : <div className="fd-quote-tools"><p>{t(L('Check room availability and review the additional nightly rates before confirming.', 'Kiểm tra phòng trống và xem giá từng đêm bổ sung trước khi xác nhận.'))}</p><Button icon="search" variant="secondary" disabled={!valid || Boolean(busy)} onClick={() => void preview()}>{t(busy === 'quote' ? L('Checking…', 'Đang kiểm tra…') : L('Get quote', 'Xem báo giá'))}</Button></div>}
       {busy === 'quote' && <div className="fd-quote-skeleton" role="status" aria-busy="true"><Skeleton width="65%" /><Skeleton /><Skeleton width="80%" /><Skeleton className="skeleton-value" /></div>}
       {failed && <p role="alert" className="fd-warning">{t(L('Unable to use the previous quote. Check the error and request a new quote before confirming.', 'Không thể sử dụng báo giá trước đó. Kiểm tra thông báo lỗi và lấy báo giá mới trước khi xác nhận.'))}</p>}
-      {quote && <div className="fd-quote" aria-live="polite">
+      {quote && quoteRevision !== liveRevision && <p className="live-change-warning" role="alert">{t(L('Reservation or room availability changed. Request a fresh quote.', 'Đặt phòng hoặc tình trạng phòng đã thay đổi. Vui lòng lấy báo giá mới.'))}</p>}
+      {quote && quoteRevision === liveRevision && <div className="fd-quote" aria-live="polite">
         <Badge tone="success">{t(L('Room available at quote time', 'Phòng còn trống tại thời điểm báo giá'))}</Badge>
         <h3>{t(L('Additional nightly rates', 'Giá từng đêm bổ sung'))}</h3>
         <div className="fd-quote-rates">{quote.rateLines.map(line => <div key={line.date}><span>{displayDate(line.date)} · {t(line.source === 'SPECIAL' ? L('Special rate', 'Giá đặc biệt') : line.source === 'WEEKEND' ? L('Weekend rate', 'Giá cuối tuần') : L('Base rate', 'Giá cơ bản'))}</span><strong><Cash value={line.amountVnd} /></strong></div>)}</div>

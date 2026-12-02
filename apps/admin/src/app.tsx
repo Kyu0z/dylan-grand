@@ -1,5 +1,6 @@
+import { RealtimeProvider, useLiveRefresh } from './lib/realtime';
 import { LoadingRegion, MetricSkeleton, FormSkeleton } from './components/skeleton';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AdminShell, useAdminPath } from './components/shell';
 import { Button, Card, Icon, Metric, PageHeader } from './components/ui';
 import { AdminAuthProvider, canAccess, useAdminAuth } from './lib/admin-auth';
@@ -23,10 +24,11 @@ function Dashboard() {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => setAttempt(x => x + 1), []);
+  useLiveRefresh('/admin/dashboard', reload);
   useEffect(() => {
     let active = true;
     setFailed(false);
-    setLoading(true);
     api<DashboardData>('/admin/dashboard')
       .then(result => {
         if (active) setData(result);
@@ -44,7 +46,7 @@ function Dashboard() {
         {t(L('Refresh', 'Tải lại'))}
       </Button>}
     />
-    {loading ? <LoadingRegion><MetricSkeleton labels={[t(L('Sellable rooms', 'Phòng có thể bán')), t(L('Total reservations', 'Tổng lượt đặt phòng')), t(L('Arrivals today', 'Khách đến hôm nay')), t(L('Departures today', 'Khách đi hôm nay')), t(L('Dirty rooms', 'Phòng cần dọn'))]} /></LoadingRegion> : failed ? <Card>
+    {loading && !data ? <LoadingRegion><MetricSkeleton labels={[t(L('Sellable rooms', 'Phòng có thể bán')), t(L('Total reservations', 'Tổng lượt đặt phòng')), t(L('Arrivals today', 'Khách đến hôm nay')), t(L('Departures today', 'Khách đi hôm nay')), t(L('Dirty rooms', 'Phòng cần dọn'))]} /></LoadingRegion> : failed && !data ? <Card>
       {t(L('Unable to load overview. Please retry.', 'Không thể tải tổng quan. Vui lòng thử lại.'))}
     </Card> : <div className="metric-grid three">
       <Metric
@@ -145,7 +147,7 @@ function Router() {
 export default function App() {
   return <LocaleProvider>
     <AdminAuthProvider>
-      <Router />
+      <RealtimeProvider><Router /></RealtimeProvider>
     </AdminAuthProvider>
   </LocaleProvider>;
 }

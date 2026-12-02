@@ -1,3 +1,4 @@
+import { useBookingPresence } from '../lib/realtime';
 import { RemoteSelect } from '../components/remote-select';
 import { LoadingRegion, Skeleton } from '../components/skeleton';
 import { mergePricingRates } from '../lib/pricing-table';
@@ -28,10 +29,10 @@ const own = (v: Values, fields: Field[]) => Object.fromEntries(fields.filter(f =
 function useOps(reload: () => void) {
   const { api, user } = useAdminAuth();
   const { t, language } = useLocale();
-  const { open, dialog } = useAction(reload);
+  const { open, dialog, actionState } = useAction(reload);
   const manager = user?.role === 'ADMIN' || user?.role === 'MANAGER';
-  const action = (title: Localized, path: string, method: string, fields: Field[] = [], map?: (v: Values, id: string) => unknown, detail?: Localized, danger = false) => open({ title, fields, detail, danger, run: (v, id) => api(path, { method, body: map ? map(v, id) : own(v, fields) }) });
-  return { api, t, vi: language === 'vi', manager, action, dialog, open };
+  const action = (title: Localized, path: string, method: string, fields: Field[] = [], map?: (v: Values, id: string) => unknown, detail?: Localized, danger = false) => open({ title, fields, detail, danger, bookingCode: path.match(/\/reservations\/(DGH-[A-Z0-9-]+)(?:\/|$)/)?.[1], presenceOperation: path.endsWith('/check-in') ? 'check-in' : path.endsWith('/check-out') ? 'check-out' : path.endsWith('/assign-room') ? 'assign' : path.includes('refund') ? 'refund' : path.includes('payment') ? 'payment' : 'edit', run: (v, id) => api(path, { method, body: map ? map(v, id) : own(v, fields) }) });
+  return { api, t, actionState, vi: language === 'vi', manager, action, dialog, open };
 }
 function Frame({ path, reload, action, children }: {
   path: string;
@@ -242,6 +243,7 @@ function Pricing() {
   const [calendarDetail, setCalendarDetail] = useState<Row | null>(null);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
+  useEffect(() => { const fn = () => setCode(new URLSearchParams(window.location.search).get('reservation') ?? ''); window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
   const [optionsRevision, setOptionsRevision] = useState(0);
   const types = rows(d.data?.roomTypes);
   const code = types.some(r => rcode(r) === selectedType) ? selectedType : rcode(types[0] ?? {});
@@ -353,12 +355,14 @@ function Reservations() {
   const [paymentFilter, setPaymentFilter] = useState('');
   const debouncedSearch = useDebouncedText(search);
   const d = usePagedData('/admin/reservations', { search: debouncedSearch, status, payment: paymentFilter });
-  const [detail, setDetail] = useState('');
+  const [detail, setDetail] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
+  useEffect(() => { const fn = () => setDetail(new URLSearchParams(window.location.search).get('reservation') ?? ''); window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
   const selected = useData<Row>(detail ? `/admin/reservations/${pathId(detail)}` : null);
   const o = useOps(() => {
     d.reload();
     selected.reload();
   });
+  const peers = useBookingPresence(o.actionState?.bookingCode || detail, o.actionState?.presenceOperation ?? 'viewing');
   const createFields = [
     field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', optionSource: 'published-room-types' }),
     field('adults', 'Adults', 'Người lớn', { kind: 'number', min: 1, max: 20, initial: 2 }),
@@ -398,6 +402,7 @@ function Reservations() {
       <NativeSelect label={o.t(L('Payment status', 'Trạng thái thanh toán'))} value={paymentFilter} choices={[{ value: '', label: o.t(L('All payments', 'Tất cả thanh toán')) }, ...options(['UNPAID', 'PARTIALLY_PAID', 'PAID', 'REFUND_PENDING']).map(x => ({ value: x.value, label: o.t(x.label) }))]} onChange={e => setPaymentFilter(e.target.value)} />
       <DataState {...d}><Table pinnedFirst data={d.items} pagination={d.pagination} columns={[...bookingCols, col('actions', 'Actions', 'Thao tác', actions)]} /></DataState>
     </Card>
+    {!!peers.length && <div className="fd-presence"><Icon name="users" />{o.t(L('Staff also viewing / editing', 'Nhân viên đang cùng xem / thao tác'))}: {peers.map(peer => peer.name).join(', ')}</div>}
     {detail && <DataState {...selected}>
       <Card title={`${o.t(L('Reservation', 'Đặt phòng'))} ${detail}`} action={<Act label={L('Close', 'Đóng')} onClick={() => setDetail('')} />}>
         <div className="live-details">
@@ -429,31 +434,43 @@ function Reservations() {
 }
 function FrontDesk() {
   const [tab, setTab] = useState<FrontDeskTab>('arrivals');
-  const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState('');
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
+  const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
+  useEffect(() => { const fn = () => { const code = new URLSearchParams(window.location.search).get('reservation') ?? ''; setTab('arrivals'); setSearch(code); setSelected(code); }; window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
   const [extension, setExtension] = useState<Row | null>(null);
   const [noShow, setNoShow] = useState<Row | null>(null);
   const [clock, setClock] = useState(Date.now);
   const debouncedSearch = useDebouncedText(search);
-  const d = usePagedData('/admin/front-desk', { tab, search: debouncedSearch });
+  const d = usePagedData('/admin/front-desk', { tab, search: debouncedSearch }, { initialPageSize: 20, keepPreviousData: true });
   const row = d.items.find(item => rcode(item) === selected) ?? d.items[0];
   const code = row ? rcode(row) : '';
-  const detail = useData<Row>(code ? `/admin/front-desk/reservations/${pathId(code)}` : null);
-  const reload = () => { d.reload(); detail.reload(); };
+  // Keep the actual selection when the list is reordered by a new arrival deadline.
+  useEffect(() => { if (code && code !== selected) setSelected(code); }, [code, selected]);
+  // Fetch details once, after the list refresh succeeds; do not fetch the old selection twice.
+  const detail = useData<Row>(code ? `/admin/front-desk/reservations/${pathId(code)}` : null, { keepPreviousData: true, refreshKey: d.revision, live: false });
+  const reload = d.reload;
   const o = useOps(reload);
-  useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
-  // Re-fetch at the next eligibility boundary and periodically refresh global KPI counts.
+  const peers = useBookingPresence(extension ? rcode(extension) : noShow ? rcode(noShow) : o.actionState?.bookingCode || code, extension ? 'extend' : noShow ? 'no-show' : o.actionState?.presenceOperation ?? 'viewing');
+  useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
+  // No periodic API polling. Revalidate at a displayed reservation's actual eligibility
+  // boundary or at hotel midnight, when the date-based tabs can change.
   useEffect(() => {
+    if (!d.data || d.refreshing || d.refreshFailed || d.loading || d.failed) return;
+    const now = Date.now();
+    const midnight = Date.parse(`${plusDays(today(), 1)}T00:00:00+07:00`);
     const deadlines = d.items.flatMap(item => {
-      const state = obj(item.arrival);
-      const values = [state.noShowEligibleAt, obj(item.paymentPolicySnapshot).checkInAt];
-      return values.map(value => Date.parse(str(value))).filter(value => value > Date.now());
+      if (item.status !== 'CONFIRMED') return [];
+      const state = obj(item.arrival), policy = obj(item.paymentPolicySnapshot);
+      return [state.noShowEligibleAt, state.holdUntil, policy.checkInAt || `${date(item.checkIn)}T14:00:00+07:00`, policy.checkOutAt || `${date(item.checkOut)}T12:00:00+07:00`]
+        .map(value => Date.parse(str(value))).filter(value => Number.isFinite(value) && value > now);
     });
-    const delay = Math.min(60_000, ...deadlines.map(value => Math.max(1000, value - Date.now() + 100)));
-    if (extension || noShow || o.dialog) return;
-    const timer = window.setTimeout(() => { d.reload(); detail.reload(); }, delay);
+    const globalBoundary = Date.parse(str(d.data.nextBoundaryAt));
+    const next = Math.min(midnight, ...deadlines, ...(Number.isFinite(globalBoundary) && globalBoundary > now ? [globalBoundary] : []));
+    const timer = window.setTimeout(() => { setClock(Date.now()); reload(); }, Math.max(250, next - now + 150));
     return () => window.clearTimeout(timer);
-  }, [d.data, d.reload, detail.reload, extension, noShow, Boolean(o.dialog)]);
+  }, [d.data, d.refreshing, d.refreshFailed, d.loading, d.failed, reload]);
+  const busy = d.refreshing || detail.refreshing;
+  const stale = d.refreshFailed || detail.refreshFailed;
   const tabs: { key: FrontDeskTab; label: Localized; icon: string }[] = [
     { key: 'arrivals', label: L('Arrivals', 'Khách đến'), icon: 'key' },
     { key: 'upcoming', label: L('Upcoming arrivals', 'Khách sắp đến'), icon: 'calendar' },
@@ -462,6 +479,7 @@ function FrontDesk() {
   ];
   const switchTab = (next: FrontDeskTab) => { setTab(next); setSelected(''); setSearch(''); };
   const act = (r: Row, operation: string) => {
+    if (busy || stale) return;
     const base = `/admin/front-desk/reservations/${pathId(r.code)}`;
     if (operation === 'extend') { setExtension(r); return; }
     if (operation === 'assign') { o.action(L('Assign physical room', 'Gán phòng vật lý'), `${base}/assign-room`, 'POST', [field('roomNumber', 'Inspected room number', 'Số phòng đã kiểm tra', { initial: str(obj(r.room).number) }), reason]); return; }
@@ -477,7 +495,7 @@ function FrontDesk() {
       ...(!latest || earliest <= latest ? [{ value: 'AGREED', label: L('Agreed late arrival', 'Đã thống nhất giờ đến muộn') }] : []),
     ];
     o.open({
-      title: L('Arrival update', 'Cập nhật giờ đến'), fields: [
+      title: L('Arrival update', 'Cập nhật giờ đến'), bookingCode: rcode(r), presenceOperation: 'arrival', fields: [
         field('arrivalMode', 'Arrival status', 'Tình trạng giờ đến', { kind: 'select', initial: 'CONTACT', choices: arrivalChoices }),
         field('expectedArrivalAt', 'Expected arrival (UTC+7)', 'Dự kiến đến (UTC+7)', { kind: 'datetime-local', minDate: earliest, maxDate: latest, visibleWhen: { key: 'arrivalMode', value: 'AGREED' } }),
         field('contactMethod', 'Contact method', 'Hình thức liên hệ', { kind: 'select', choices: [{ value: 'PHONE', label: L('Phone', 'Điện thoại') }, { value: 'EMAIL', label: L('Email', 'Email') }, { value: 'OTHER', label: L('Other', 'Khác') }], initial: 'PHONE' }), reason,
@@ -498,13 +516,15 @@ function FrontDesk() {
         <section className="fd-master-list" aria-label={o.t(L('Guest list', 'Danh sách khách'))}>
           <h3>{o.t(L('Guest list', 'Danh sách khách'))}</h3>
           <SearchBox value={search} onChange={value => { setSearch(value); setSelected(''); }} placeholder={o.t(L('Search reference, guest or room', 'Tìm mã đặt, khách hoặc phòng'))} />
-          <div className="fd-master-scroll">
+          <div className="fd-master-scroll" aria-busy={d.loading || d.refreshing}>
             {d.loading ? Array.from({ length: Math.min(5, d.pageSize) }, (_, i) => <div key={i} className="fd-guest-card"><Skeleton width="60%" /><Skeleton /><Skeleton width="70%" /></div>) : d.failed ? <Button variant="secondary" onClick={d.reload}>{o.t(L('Unable to load. Retry', 'Không tải được. Thử lại'))}</Button> : d.items.length ? d.items.map(item => <FrontDeskGuest key={rcode(item)} booking={item} active={code === rcode(item)} tab={tab} clock={clock} onSelect={() => setSelected(rcode(item))} />) : <p className="field-help">{o.t(L('No reservations found.', 'Không có đặt phòng.'))}</p>}
           </div>
           <LedgerPagination {...d.pagination} />
         </section>
-        <section className="fd-master-detail" aria-label={o.t(L('Selected reservation', 'Đặt phòng đang chọn'))}>
-          {detail.loading || d.loading ? <div className="skeleton-stack"><Skeleton width="55%" /><Skeleton /><Skeleton /><Skeleton width="75%" /></div> : detail.failed ? <Button variant="secondary" onClick={detail.reload}>{o.t(L('Unable to load details. Retry', 'Không tải được chi tiết. Thử lại'))}</Button> : detail.data && code && rcode(detail.data) === code ? <FrontDeskDetail booking={detail.data} tab={tab} clock={clock} onAction={operation => act(detail.data!, operation)} /> : <p className="field-help">{o.t(L('Select a reservation to view its details.', 'Chọn một đặt phòng để xem chi tiết.'))}</p>}
+        <section className="fd-master-detail" aria-label={o.t(L('Selected reservation', 'Đặt phòng đang chọn'))} aria-busy={detail.loading || busy}>
+          {!!peers.length && <div className="fd-presence" role="status"><div className="fd-presence-avatars" aria-hidden="true">{peers.slice(0, 4).map(peer => <span key={peer.userId}>{peer.name.trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase()}</span>)}</div><div><strong>{o.t(L('Staff also viewing this reservation', 'Nhân viên đang cùng xem đặt phòng'))}</strong><span>{peers.map(peer => `${peer.name} · ${o.t(({ viewing: L('Viewing', 'Đang xem'), 'check-in': L('Checking in', 'Đang nhận phòng'), 'check-out': L('Checking out', 'Đang trả phòng'), assign: L('Assigning room', 'Đang gán phòng'), arrival: L('Updating arrival', 'Đang cập nhật giờ đến'), extend: L('Extending stay', 'Đang gia hạn'), 'no-show': L('Marking no-show', 'Đang xác nhận không đến'), payment: L('Recording payment', 'Đang thu tiền'), refund: L('Reviewing refund', 'Đang xử lý hoàn tiền') } as Record<string, Localized>)[peer.operation] ?? L('Working on reservation', 'Đang thao tác'))}`).join(' · ')}</span></div></div>}
+          {(busy || stale) && <div className={`fd-refresh-status${stale ? ' warning' : ''}`} role="status"><span>{o.t(stale ? L('Unable to refresh. The last loaded data is shown.', 'Chưa thể cập nhật. Đang hiển thị dữ liệu lần tải trước.') : L('Updating reservation…', 'Đang cập nhật đặt phòng…'))}</span>{stale && <Button variant="secondary" onClick={reload}>{o.t(L('Retry', 'Thử lại'))}</Button>}</div>}
+          {detail.loading || d.loading ? <div className="skeleton-stack"><Skeleton width="55%" /><Skeleton /><Skeleton /><Skeleton width="75%" /></div> : detail.failed ? <Button variant="secondary" onClick={detail.reload}>{o.t(L('Unable to load details. Retry', 'Không tải được chi tiết. Thử lại'))}</Button> : detail.data && code && rcode(detail.data) === code ? <FrontDeskDetail key={code} booking={detail.data} tab={tab} clock={clock} actionsDisabled={busy || stale} onAction={operation => act(detail.data!, operation)} /> : <p className="field-help">{o.t(L('Select a reservation to view its details.', 'Chọn một đặt phòng để xem chi tiết.'))}</p>}
         </section>
       </div>
     </Card>
@@ -520,6 +540,7 @@ function Payments() {
   const refundRequests = usePagedData(canManage ? '/admin/payments/online-refunds' : null);
   const ledger = usePagedData('/admin/payments');
   const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
+  useEffect(() => { const fn = () => setCode(new URLSearchParams(window.location.search).get('reservation') ?? ''); window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
   const [optionsRevision, setOptionsRevision] = useState(0);
   const folio = useData<Row>(code ? `/admin/payments/reservations/${pathId(code)}/folio` : null);
   const o = useOps(() => {
@@ -529,6 +550,7 @@ function Payments() {
     folio.reload();
     setOptionsRevision(value => value + 1);
   });
+  const peers = useBookingPresence(o.actionState?.bookingCode || code, o.actionState?.presenceOperation ?? 'viewing');
   const b = folio.data;
   const base = `/admin/payments/reservations/${pathId(code)}`;
   const serviceBase = '/admin/promotions';
@@ -553,6 +575,7 @@ function Payments() {
     folio.reload();
     setOptionsRevision(value => value + 1);
   }}>
+    {!!peers.length && <div className="fd-presence"><Icon name="users" />{o.t(L('Staff also viewing / editing', 'Nhân viên đang cùng xem / thao tác'))}: {peers.map(peer => peer.name).join(', ')}</div>}
     <Card title={o.t(L('Reservation folio', 'Công nợ đặt phòng'))}>
       <RemoteSelect source="reservations" refreshKey={optionsRevision} label={o.t(L('Reservation', 'Đặt phòng'))} value={code} onChange={e => setCode(e.target.value)} />
       {code && <DataState {...folio} shape="folio">

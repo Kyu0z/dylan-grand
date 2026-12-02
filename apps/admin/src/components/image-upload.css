@@ -20,7 +20,7 @@
 
 .form-label.image-uploader-label {
   color: var(--ink);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: normal;
 }
@@ -65,7 +65,7 @@
 
 .image-dropzone-action {
   justify-content: center;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 
