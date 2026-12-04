@@ -4663,12 +4663,20 @@ body,
 .fd-presence-avatars span { display: grid; place-items: center; width: 29px; height: 29px; margin-right: -3px; border: 2px solid var(--warning-soft); border-radius: 50%; background: var(--forest); color: var(--paper); font-size: 10px; font-weight: 600; }
 
 
-/* Stable Front Desk workspace: content changes cannot resize the two panels. */
-.fd-master-layout { height: clamp(460px, calc(100dvh - 280px), 1050px); min-height: 0; grid-template-rows: minmax(0, 1fr); }
+/* Front Desk is a page-flow workspace: the browser, not the detail panel,
+   scrolls the reservation. Retain measured height on selection/loading changes. */
+.fd-master-layout { height: auto; min-height: 0; grid-template-rows: auto; }
 .fd-master-list, .fd-master-detail { min-height: 0; }
 .fd-master-scroll { min-height: 0; }
-.fd-master-detail { overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-.fd-detail-heading { position: sticky; top: -18px; z-index: 2; padding-top: 12px; background: var(--paper); }
+.fd-master-detail {
+  min-height: max(960px, var(--fd-reserved-height, 0px));
+  overflow: visible;
+  overflow-anchor: none;
+}
+.fd-detail-content { display: flow-root; min-width: 0; }
+.fd-detail-heading { position: static; padding-top: 0; }
+.fd-detail-placeholder { display: grid; gap: 16px; }
+.fd-placeholder-group { display: grid; gap: 18px; min-height: 205px; align-content: start; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .fd-master-metric { min-height: 103px; }
 .fd-noshow-count { min-height: 18px; }
 .fd-sync-indicator { display: inline-flex; align-items: center; gap: 6px; min-width: 125px; font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -4678,15 +4686,68 @@ body,
 .fd-assignment-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .fd-assignment-summary > div { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .fd-assignment-summary small { color: var(--muted); }
-@container admin-content (max-width: 1080px) { .fd-detail-heading { top: -13px; } }
+/* Keep the historical arrival card directly beneath Stay details. */
+.fd-arrival-history { grid-column: 2; grid-row: 2; }
+.fd-stay-payment { grid-column: 1; grid-row: 2; }
+.fd-history-label, .fd-overdue-time, .fd-noshow-count { display: inline-flex; align-items: center; gap: 6px; }
+.fd-history-label svg, .fd-overdue-time svg, .fd-noshow-count svg { flex: none; }
+.fd-history-label svg { color: var(--forest); }
+.fd-master-tabs > button { display: inline-flex; align-items: center; gap: 7px; }
+.fd-master-tabs > button svg { flex: none; }
+.fd-guest-card.fd-overdue { border-left: 3px solid var(--danger); background: color-mix(in srgb, var(--danger-soft) 45%, var(--paper)); }
+.fd-guest-card.fd-overdue[aria-pressed='true'] { background: var(--gold-soft); box-shadow: inset 2px 0 var(--danger); }
+.fd-checkout-overdue { border: 1px solid color-mix(in srgb, var(--danger) 42%, var(--line)); border-left: 3px solid var(--danger); }
+.fd-checkout-overdue strong { font-size: 14px; }
+
+/* Distinct semantic action families, scoped to the Front Desk. The icon tile,
+   label and color work together; meaning never depends on color alone. */
+.fd-action.btn {
+  --fd-action-ink: var(--ink);
+  --fd-action-bg: var(--surface-alt);
+  --fd-action-border: var(--line-strong);
+  background: var(--fd-action-bg);
+  color: var(--fd-action-ink);
+  border: 1px solid var(--fd-action-border);
+  min-height: 42px;
+  padding: 5px 11px 5px 6px;
+  border-radius: 9px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: normal;
+  text-decoration: none;
+}
+.fd-action-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.fd-action-icon { display: inline-grid; place-items: center; flex: 0 0 29px; height: 29px; border: 1px solid color-mix(in srgb, currentColor 23%, transparent); border-radius: 6px; background: color-mix(in srgb, currentColor 9%, transparent); }
+.fd-action-icon svg { flex: none; }
+.fd-action-check-in.btn { --fd-action-ink: #fffefa; --fd-action-bg: #37654e; --fd-action-border: #37654e; }
+.fd-action-check-out.btn { --fd-action-ink: #fffefa; --fd-action-bg: #3b526a; --fd-action-border: #3b526a; }
+.fd-action-assign.btn { --fd-action-ink: #52417a; --fd-action-bg: #eee9f6; --fd-action-border: #c9bcdf; }
+.fd-action-arrival.btn { --fd-action-ink: #325b72; --fd-action-bg: #e8f0f7; --fd-action-border: #b8ccdc; }
+.fd-action-extend.btn { --fd-action-ink: #73531e; --fd-action-bg: #f7edda; --fd-action-border: #d9c39a; }
+.fd-action-folio.btn { --fd-action-ink: #40554b; --fd-action-bg: #edf1ec; --fd-action-border: #bfcfc2; }
+.fd-action-no-show.btn { --fd-action-ink: #913e36; --fd-action-bg: #fbeae7; --fd-action-border: #dca8a2; }
+[data-theme='dark'] .fd-action-check-in.btn { --fd-action-ink: #10291c; --fd-action-bg: #a5d3b5; --fd-action-border: #a5d3b5; }
+[data-theme='dark'] .fd-action-check-out.btn { --fd-action-ink: #1b3042; --fd-action-bg: #b0c5de; --fd-action-border: #b0c5de; }
+[data-theme='dark'] .fd-action-assign.btn { --fd-action-ink: #d5c7ef; --fd-action-bg: #393347; --fd-action-border: #615578; }
+[data-theme='dark'] .fd-action-arrival.btn { --fd-action-ink: #b4d4e5; --fd-action-bg: #2b3e4b; --fd-action-border: #4c6879; }
+[data-theme='dark'] .fd-action-extend.btn { --fd-action-ink: #e5c995; --fd-action-bg: #43392b; --fd-action-border: #776345; }
+[data-theme='dark'] .fd-action-folio.btn { --fd-action-ink: #b9cebf; --fd-action-bg: #304338; --fd-action-border: #526a5b; }
+[data-theme='dark'] .fd-action-no-show.btn { --fd-action-ink: #f0a29a; --fd-action-bg: #452f2e; --fd-action-border: #865752; }
+.fd-action.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--fd-action-bg) 87%, var(--fd-action-ink)); color: var(--fd-action-ink); border-color: var(--fd-action-ink); filter: none; }
+.fd-action.btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.fd-action.btn:disabled { opacity: .52; cursor: not-allowed; }
+.fd-primary-action .fd-action.btn { min-height: 44px; }
+@container admin-content (max-width: 950px) {
+  .fd-arrival-history, .fd-stay-payment { grid-column: auto; grid-row: auto; }
+}
 @container admin-content (max-width: 720px) {
-  .fd-master-layout { height: auto; grid-template-rows: auto; }
-  .fd-master-detail { overflow: visible; }
-  .fd-detail-heading { position: static; }
   .fd-master-scroll { max-height: 320px; }
+  .fd-master-detail { min-height: max(820px, var(--fd-reserved-height, 0px)); }
 }
 @media (max-width: 1023px) {
-  .fd-master-layout { height: auto; grid-template-rows: auto; }
-  .fd-master-detail { overflow: visible; }
-  .fd-detail-heading { position: static; }
+  .fd-master-detail { min-height: max(820px, var(--fd-reserved-height, 0px)); }
+}
+@media (max-width: 800px) {
+  .fd-arrival-history, .fd-stay-payment { grid-column: auto; grid-row: auto; }
 }

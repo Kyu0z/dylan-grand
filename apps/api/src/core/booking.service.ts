@@ -24,12 +24,12 @@ export class BookingService {
     return this.safeBooking(b);
   }
 
-  private safeBooking<T extends { lookupTokenHash: string; payloadHash: string; clientRequestId: string; }>(b: T): Omit<T, 'lookupTokenHash' | 'payloadHash' | 'clientRequestId'> & { paidVnd: number; balanceVnd: number; lateArrivalLimitAt: Date | null; checkInRequiredVnd: number; arrival: ReturnType<typeof arrivalState>; canCancel: boolean } {
+  private safeBooking<T extends { lookupTokenHash: string; payloadHash: string; clientRequestId: string; }>(b: T): Omit<T, 'lookupTokenHash' | 'payloadHash' | 'clientRequestId'> & { paidVnd: number; balanceVnd: number; lateArrivalLimitAt: Date | null; checkInRequiredVnd: number; arrival: ReturnType<typeof arrivalState>; canCancel: boolean; } {
     const { lookupTokenHash: _lookupTokenHash, payloadHash: _payloadHash, clientRequestId: _clientRequestId, ...safe } = b;
-    const record = safe as typeof safe & { totalVnd?: number; cancelFeeVnd?: number; status?: string; payments?: { kind: string; amountVnd: number }[] };
+    const record = safe as typeof safe & { totalVnd?: number; cancelFeeVnd?: number; status?: string; payments?: { kind: string; amountVnd: number; }[]; };
     const paidVnd = (record.payments ?? []).reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
     const dueVnd = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(record.status ?? '') ? record.cancelFeeVnd ?? 0 : record.totalVnd ?? 0;
-    const arrival = record as typeof record & { ratePlan: string; paymentPolicySnapshot: unknown; checkIn: Date; checkOut: Date; noShowDeadlineAt?: Date | null; expectedArrivalAt?: Date | null };
+    const arrival = record as typeof record & { ratePlan: string; paymentPolicySnapshot: unknown; checkIn: Date; checkOut: Date; noShowDeadlineAt?: Date | null; expectedArrivalAt?: Date | null; };
     const lateArrivalLimitAt = arrival.status === 'CONFIRMED' ? lateArrivalLimit({ ...arrival, totalVnd: arrival.totalVnd ?? 0, paidVnd }) : null;
     const state = arrivalState({ ...arrival, status: record.status ?? '', totalVnd: record.totalVnd ?? 0, paidVnd });
     return { ...safe, arrival: state, canCancel: state.canCancel, paidVnd, balanceVnd: dueVnd - paidVnd, lateArrivalLimitAt, checkInRequiredVnd: checkInRequiredVnd(snapshot(arrival.paymentPolicySnapshot), record.totalVnd ?? 0) };
@@ -60,9 +60,9 @@ export class BookingService {
       WHERE (${payment} = '' OR CASE WHEN due - paid < 0 THEN 'REFUND_PENDING' WHEN paid <= 0 THEN 'UNPAID' WHEN due - paid <= 0 THEN 'PAID' ELSE 'PARTIALLY_PAID' END = ${payment})
     )`;
     return this.db.$transaction(async tx => paginate(request,
-      async () => Number((await tx.$queryRaw<{ total: bigint }[]>(Prisma.sql`${base} SELECT count(*) AS total FROM filtered`))[0]?.total ?? 0),
+      async () => Number((await tx.$queryRaw<{ total: bigint; }[]>(Prisma.sql`${base} SELECT count(*) AS total FROM filtered`))[0]?.total ?? 0),
       async (skip, take) => {
-        const ids = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`${base} SELECT id FROM filtered ORDER BY "createdAt" DESC, id DESC LIMIT ${take} OFFSET ${skip}`);
+        const ids = await tx.$queryRaw<{ id: string; }[]>(Prisma.sql`${base} SELECT id FROM filtered ORDER BY "createdAt" DESC, id DESC LIMIT ${take} OFFSET ${skip}`);
         const records = await tx.booking.findMany({ where: { id: { in: ids.map(row => row.id) } }, include: bookingInclude });
         const byId = new Map(records.map(record => [record.id, record]));
         return ids.flatMap(({ id }) => { const record = byId.get(id); return record ? [this.safeBooking(record)] : []; });
@@ -296,7 +296,7 @@ export class BookingService {
   }
 
   /** Same eligibility predicate for the dropdown and the transactional mutation. */
-  private assignmentWhere(b: Prisma.BookingGetPayload<{ include: { payments: true } }>): Prisma.PhysicalRoomWhereInput {
+  private assignmentWhere(b: Prisma.BookingGetPayload<{ include: { payments: true; }; }>): Prisma.PhysicalRoomWhereInput {
     if (b.status !== 'CONFIRMED' && b.status !== 'CHECKED_IN') throw new ConflictException('Cannot assign room at current booking status.');
     const now = new Date();
     const today = day(hotelToday());
@@ -327,7 +327,7 @@ export class BookingService {
     const base = this.assignmentWhere(b);
     const select = { number: true } as const;
     const rooms = await this.db.physicalRoom.findMany({ where: { AND: [base, { number: { ...(after ? { gt: after } : {}), ...(needle ? { contains: needle, mode: 'insensitive' } : {}) } }] }, select, orderBy: { number: 'asc' }, take: 6 });
-    const option = (room: { number: string }) => ({ value: room.number, labelEn: `${room.number} · Inspected`, labelVi: `${room.number} · Đã kiểm tra` });
+    const option = (room: { number: string; }) => ({ value: room.number, labelEn: `${room.number} · Inspected`, labelVi: `${room.number} · Đã kiểm tra` });
     const items = rooms.slice(0, 5).map(option);
     const pinned = chosen && !items.some(item => item.value === chosen) ? await this.db.physicalRoom.findFirst({ where: { AND: [base, { number: chosen }] }, select }) : null;
     return { items, nextCursor: rooms.length > 5 ? items[4]!.value : null, selected: pinned ? option(pinned) : null };
@@ -477,7 +477,7 @@ export class BookingService {
     assertVnd(totalVnd);
     assertVnd(roomTotalVnd);
     const paidVnd = current.payments.reduce((sum, item) => sum + (item.kind === 'PAYMENT' ? item.amountVnd : -item.amountVnd), 0);
-    const rateLines = current.rateSnapshot as { date: string; amountVnd: number }[];
+    const rateLines = current.rateSnapshot as { date: string; amountVnd: number; }[];
     const quoteKey = sha(JSON.stringify([current.id, current.roomId, current.status, oldCheckOut, newCheckOut, current.totalVnd, current.roomTotalVnd, current.discountVnd, paidVnd, rateLines, current.paymentPolicySnapshot, extra.lines]));
     const quote = { quoteKey, currentCheckOut: oldCheckOut, newCheckOut, additionalNights: extraDates.length, rateLines: extra.lines, additionalVnd: extra.totalVnd, currentTotalVnd: current.totalVnd, newTotalVnd: totalVnd, paidVnd, balanceVnd: totalVnd - paidVnd };
     return { current, payment, rateLines, roomTotalVnd, quote };
@@ -530,7 +530,7 @@ export class BookingService {
     const actorById = new Map(actors.map(actor => [actor.id, actor]));
     const fulfilled = b.services.filter(service => service.status === 'FULFILLED').reduce((sum, service) => sum + service.totalVnd, 0);
     const room = Math.max(0, b.roomTotalVnd - b.discountVnd);
-    const first = snapshot(b.paymentPolicySnapshot)?.firstNightAmountVnd ?? (b.rateSnapshot as { amountVnd: number }[])[0]?.amountVnd ?? b.roomTotalVnd;
+    const first = snapshot(b.paymentPolicySnapshot)?.firstNightAmountVnd ?? (b.rateSnapshot as { amountVnd: number; }[])[0]?.amountVnd ?? b.roomTotalVnd;
     const noShowChargeVnd = safe.arrival.modern ? guaranteedRoomCharge({ ...b, paidVnd: safe.paidVnd }) + fulfilled : b.ratePlan === 'NON_REFUNDABLE' && snapshot(b.paymentPolicySnapshot) ? b.totalVnd : feeAmount(bookedPolicy(b.ratePlan, b.ratePolicySnapshot).noShowFee, first, room) + fulfilled;
     const occupied = await this.db.booking.count({ where: { roomId: b.roomId, status: 'CHECKED_IN', id: { not: b.id } } });
     const blocked = await this.db.maintenanceBlock.count({ where: { roomId: b.roomId, startDate: { lt: b.checkOut }, endDate: { gt: b.checkIn } } });
@@ -586,12 +586,36 @@ export class BookingService {
       counts.awaitingNoShow = arrivals.filter(row => row.arrival.canNoShow).length;
       const now = Date.now();
       const boundaries = arrivals.flatMap(row => [row.arrival.noShowEligibleAt, row.arrival.holdUntil, snapshot(row.paymentPolicySnapshot)?.checkInAt].map(value => value ? typeof value === 'string' ? Date.parse(value) : value.valueOf() : NaN)).filter(value => Number.isFinite(value) && value > now);
+      // Only a small projection is needed for departure deadlines, global KPI and ordering.
+      const departureRows = await tx.booking.findMany({
+        where: filters.departures,
+        select: { id: true, code: true, checkOut: true, paymentPolicySnapshot: true, guest: { select: { name: true } }, room: { select: { number: true } } },
+        orderBy: [{ checkOut: 'asc' }, { id: 'asc' }],
+      });
+      const departures = departureRows.map(row => {
+        const saved = Date.parse(snapshot(row.paymentPolicySnapshot)?.checkOutAt ?? '');
+        const deadline = Number.isFinite(saved) ? saved : hotelInstant(row.checkOut, '12:00').valueOf();
+        const overdue = Number.isFinite(deadline) && deadline <= now;
+        if (Number.isFinite(deadline) && deadline > now) boundaries.push(deadline);
+        return { ...row, deadline, overdue };
+      });
+      counts.overdueDepartures = departures.filter(row => row.overdue).length;
       const nextBoundaryAt = boundaries.length ? new Date(Math.min(...boundaries)).toISOString() : null;
       const needle = search.trim().toLowerCase();
-      const matches = (row: typeof arrivals[number]) => [row.code, row.guest.name, row.room.number].some(value => value.toLowerCase().includes(needle));
+      const matches = (row: { code: string; guest: { name: string; }; room: { number: string; }; }) => [row.code, row.guest.name, row.room.number].some(value => value.toLowerCase().includes(needle));
       if (tab === 'arrivals') {
         const ordered = arrivals.filter(matches).sort((a, b) => Number(b.arrival.canNoShow) - Number(a.arrival.canNoShow) || (a.arrival.canNoShow && b.arrival.canNoShow ? a.arrival.noShowEligibleAt.valueOf() - b.arrival.noShowEligibleAt.valueOf() : 0));
         const page = await paginate(request, async () => ordered.length, async (skip, take) => ordered.slice(skip, skip + take));
+        return { ...page, counts, date: today, nextBoundaryAt };
+      }
+      if (tab === 'departures') {
+        const ordered = departures.filter(matches).sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.deadline - b.deadline);
+        const page = await paginate(request, async () => ordered.length, async (skip, take) => {
+          const ids = ordered.slice(skip, skip + take).map(row => row.id);
+          const records = await tx.booking.findMany({ where: { id: { in: ids } }, include: bookingInclude });
+          const byId = new Map(records.map(record => [record.id, record]));
+          return ids.flatMap(id => { const record = byId.get(id); return record ? [this.safeBooking(record)] : []; });
+        });
         return { ...page, counts, date: today, nextBoundaryAt };
       }
       const where: Prisma.BookingWhereInput = needle ? { AND: [filters[tab], { OR: [{ code: { contains: search.trim(), mode: 'insensitive' } }, { guest: { name: { contains: search.trim(), mode: 'insensitive' } } }, { room: { number: { contains: search.trim(), mode: 'insensitive' } } }] }] } : filters[tab];
