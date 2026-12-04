@@ -659,7 +659,7 @@ function Housekeeping() {
           col('floor', 'Floor', 'Tầng'),
           statusCol('cleaningStatus', 'Status', 'Trạng thái'),
           col('actions', 'Actions', 'Thao tác', r => <RowActions>
-            {(r.cleaningStatus === 'DIRTY' ? ['CLEAN'] : r.cleaningStatus === 'CLEAN' ? ['DIRTY', 'INSPECTED'] : ['DIRTY']).map(s => <Act key={s} label={s === 'CLEAN' ? L('Mark clean', 'Đã dọn') : s === 'INSPECTED' ? L('Inspect', 'Đã kiểm tra') : L('Mark dirty', 'Cần dọn')} onClick={() => o.action(L('Update housekeeping', 'Cập nhật buồng phòng'), `/admin/housekeeping/rooms/${pathId(r.number)}`, 'PATCH', [], () => ({ status: s }), L(`Mark room ${str(r.number)} as ${s.toLowerCase()}?`, `Xác nhận phòng ${str(r.number)} ${s === 'CLEAN' ? 'đã dọn' : s === 'INSPECTED' ? 'đã kiểm tra' : 'cần dọn'}?`))} />)}
+            {(r.cleaningStatus === 'DIRTY' ? ['CLEAN'] : r.cleaningStatus === 'CLEAN' ? ['DIRTY', 'INSPECTED'] : ['DIRTY']).map(s => <Button key={s} type="button" variant="secondary" className={`hk-action hk-action-${s.toLowerCase()}`} icon={s === 'CLEAN' ? 'sparkles' : s === 'INSPECTED' ? 'shield' : 'info'} onClick={() => o.action(L('Update housekeeping', 'Cập nhật buồng phòng'), `/admin/housekeeping/rooms/${pathId(r.number)}`, 'PATCH', [], () => ({ status: s }), L(`Mark room ${str(r.number)} as ${s.toLowerCase()}?`, `Xác nhận phòng ${str(r.number)} ${s === 'CLEAN' ? 'đã dọn' : s === 'INSPECTED' ? 'đã kiểm tra' : 'cần dọn'}?`))}>{o.t(s === 'CLEAN' ? L('Mark clean', 'Đã dọn') : s === 'INSPECTED' ? L('Inspect', 'Đã kiểm tra') : L('Mark dirty', 'Cần dọn'))}</Button>)}
           </RowActions>)
         ]} />
       </Card>

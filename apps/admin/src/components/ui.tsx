@@ -515,11 +515,13 @@ export function TextArea({ label, ...props }: TextareaHTMLAttributes<HTMLTextAre
     <textarea {...props} placeholder={props.readOnly ? props.placeholder : fieldPlaceholder(language, 'textarea', label ?? props['aria-label'], props.placeholder)} className={`field-control field-textarea ${props.className ?? ''}`.trim()} />
   </label>;
 }
-export function NativeSelect({ label, choices, placeholder, value, onChange, name, className = '', remote, }: SelectHTMLAttributes<HTMLSelectElement> & {
+export function NativeSelect({ label, choices, placeholder, value, onChange, name, className = '', remote, disabled, }: SelectHTMLAttributes<HTMLSelectElement> & {
   label?: ReactNode;
   choices: {
     value: string;
     label: string;
+    disabled?: boolean;
+    detail?: string;
   }[];
   placeholder?: string;
   remote?: { search: string; onSearch: (value: string) => void; loading: boolean; failed: boolean; hasMore: boolean; loadMore: () => void; };
@@ -529,6 +531,7 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
   const selectTriggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   useDismissLayer(open, [wrapperRef], () => setOpen(false));
+  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   const currentValue = typeof value === 'string' ? value : '';
   const active = choices.find((choice) => choice.value === currentValue);
   const display = active?.label ?? (remote && currentValue ? currentValue : fieldPlaceholder(language, 'select', label, placeholder));
@@ -538,37 +541,40 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
     </span>}
     <div className="popover-control" ref={wrapperRef} onKeyDown={event => {
       if (event.key === 'Escape' && open) { event.preventDefault(); setOpen(false); selectTriggerRef.current?.focus(); }
+      if (disabled) return;
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       if (event.target instanceof HTMLInputElement) return;
       event.preventDefault();
       if (!open) { setOpen(true); return; }
-      const options = Array.from(wrapperRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []);
+      const options = Array.from<HTMLButtonElement>(wrapperRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? []);
       if (!options.length) return;
       const index = options.indexOf(document.activeElement as HTMLButtonElement);
-      options[index < 0 ? Math.max(0, choices.findIndex(choice => choice.value === currentValue)) : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus();
+      options[index < 0 ? Math.max(0, options.findIndex(option => option.getAttribute('aria-selected') === 'true')) : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus();
     }}>
-      <input type="hidden" name={name} value={currentValue} />
-      <button ref={selectTriggerRef} type="button" className={`field-control control-button ${className} ${open ? 'is-open' : ''}`.trim()} aria-label={typeof label === 'string' ? label : undefined} aria-expanded={open} aria-haspopup="listbox" onClick={() => setOpen((current) => !current)}>
+      <input type="hidden" name={name} value={currentValue} disabled={disabled} />
+      <button ref={selectTriggerRef} type="button" disabled={disabled} className={`field-control control-button ${className} ${open ? 'is-open' : ''}`.trim()} aria-label={typeof label === 'string' ? label : undefined} aria-expanded={open && !disabled} aria-haspopup="listbox" onClick={() => setOpen((current) => !current)}>
         <span className={`control-text ${active ? '' : 'placeholder'}`}>
           {display}
         </span>
         <Icon name="down" size={15} className={`control-icon ${open ? 'rotate' : ''}`} />
       </button>
-      {open && <div className="popover-panel select-panel" onScroll={event => {
+      {open && !disabled && <div className="popover-panel select-panel" onScroll={event => {
         const panel = event.currentTarget;
         if (remote && !remote.loading && !remote.failed && remote.hasMore && panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 28) remote.loadMore();
       }}>
         {remote && <div className="remote-select-search"><input type="search" className="field-control" aria-label={language === 'vi' ? 'Tìm lựa chọn' : 'Search options'} placeholder={language === 'vi' ? 'Tìm kiếm…' : 'Search…'} value={remote.search} onChange={event => remote.onSearch(event.target.value)} onClick={event => event.stopPropagation()} /></div>}
         <div role="listbox" aria-label={typeof label === 'string' ? label : undefined} aria-busy={remote?.loading}>
-          {choices.map((choice) => <button type="button" key={choice.value} role="option" aria-selected={choice.value === currentValue} className={`select-option ${choice.value === currentValue ? 'selected' : ''}`} onClick={() => {
+          {choices.map((choice) => <button type="button" key={choice.value} role="option" disabled={choice.disabled} aria-disabled={choice.disabled || undefined} aria-selected={choice.value === currentValue} className={`select-option ${choice.value === currentValue ? 'selected' : ''} ${choice.detail ? 'select-option-detailed' : ''}`} onClick={() => {
+            if (choice.disabled) return;
             emitSelectValue(name, choice.value, onChange);
             setOpen(false);
             selectTriggerRef.current?.focus();
           }}>
-            <span>
+            <span className={choice.detail ? 'select-option-copy' : undefined}>
               {choice.label}
+              {choice.detail && <small className="select-option-detail">{choice.detail}</small>}
             </span>
-            {choice.value === currentValue && <Icon name="check" size={14} />}
+            {choice.detail && choice.disabled ? <Icon name="info" size={15} className="select-option-warning" /> : choice.detail || choice.value === currentValue ? <Icon name="check" size={14} /> : null}
           </button>)}
         </div>
         {remote && <div className="remote-select-footer">
@@ -682,10 +688,10 @@ export function Empty({ message }: {
     </p>
   </div>;
 }
-type LocalPage = { page: number; pageSize: number; resetKey: string };
+type LocalPage = { page: number; pageSize: number; resetKey: string; };
 const TablePages = createContext<Map<string, LocalPage> | null>(null);
 
-export function TablePaginationScope({ children }: { children: ReactNode }) {
+export function TablePaginationScope({ children }: { children: ReactNode; }) {
   const memory = useRef(new Map<string, LocalPage>());
   return <TablePages.Provider value={memory.current}>{children}</TablePages.Provider>;
 }

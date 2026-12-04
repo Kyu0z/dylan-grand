@@ -296,7 +296,7 @@ export class BookingService {
   }
 
   /** Same eligibility predicate for the dropdown and the transactional mutation. */
-  private assignmentWhere(b: Prisma.BookingGetPayload<{ include: { payments: true; }; }>): Prisma.PhysicalRoomWhereInput {
+  private assignmentRules(b: Prisma.BookingGetPayload<{ include: { payments: true; }; }>) {
     if (b.status !== 'CONFIRMED' && b.status !== 'CHECKED_IN') throw new ConflictException('Cannot assign room at current booking status.');
     const now = new Date();
     const today = day(hotelToday());
@@ -309,10 +309,20 @@ export class BookingService {
     const start = b.status === 'CHECKED_IN' && today > b.checkIn ? today : b.checkIn;
     const end = b.status === 'CHECKED_IN' && b.checkOut <= start ? new Date(start.valueOf() + 86_400_000) : b.checkOut;
     if (end <= start) throw new ConflictException('Stay dates have ended.');
-    return {
-      AND: [this.hotel.freeRoomWhere(b.roomTypeId, start, end, b.id), { id: { not: b.roomId }, cleaningStatus: 'INSPECTED' },
-      ...(b.status === 'CHECKED_IN' ? [{ bookings: { none: { status: 'CHECKED_IN' as const, id: { not: b.id } } } }] : [])],
+    const free = this.hotel.freeRoomWhere(b.roomTypeId, start, end, b.id);
+    const occupied: Prisma.BookingWhereInput = { status: 'CHECKED_IN', id: { not: b.id } };
+    const where: Prisma.PhysicalRoomWhereInput = {
+      AND: [
+        free,
+        { id: { not: b.roomId }, cleaningStatus: 'INSPECTED' },
+        ...(b.status === 'CHECKED_IN' ? [{ bookings: { none: occupied } }] : []),
+      ],
     };
+    // Use the very same relation predicates as the mutation to explain conflicts.
+    const conflictingBookings: Prisma.BookingWhereInput = {
+      OR: [free.bookings!.none!, ...(b.status === 'CHECKED_IN' ? [occupied] : [])],
+    };
+    return { where, conflictingBookings, conflictingBlocks: free.blocks!.none! };
   }
 
   async assignableRoomOptions(code: string, cursor?: string, search?: string, selected?: string) {
@@ -324,10 +334,34 @@ export class BookingService {
     const after = query(cursor, 20), needle = query(search, 120), chosen = query(selected, 20);
     const b = await this.db.booking.findUnique({ where: { code }, include: { payments: true } });
     if (!b) throw new NotFoundException('Booking not found.');
-    const base = this.assignmentWhere(b);
-    const select = { number: true } as const;
+    const rules = this.assignmentRules(b);
+    const select = {
+      id: true, number: true, sellable: true, cleaningStatus: true,
+      bookings: { where: rules.conflictingBookings, select: { status: true } },
+      blocks: { where: rules.conflictingBlocks, select: { id: true }, take: 1 },
+    } satisfies Prisma.PhysicalRoomSelect;
+    // Include every physical room of this type, even if unavailable. Cursor and
+    // search apply to the full candidate set, not just the selectable subset.
+    const base: Prisma.PhysicalRoomWhereInput = { roomTypeId: b.roomTypeId };
     const rooms = await this.db.physicalRoom.findMany({ where: { AND: [base, { number: { ...(after ? { gt: after } : {}), ...(needle ? { contains: needle, mode: 'insensitive' } : {}) } }] }, select, orderBy: { number: 'asc' }, take: 6 });
-    const option = (room: { number: string; }) => ({ value: room.number, labelEn: `${room.number} · Inspected`, labelVi: `${room.number} · Đã kiểm tra` });
+    const option = (room: Prisma.PhysicalRoomGetPayload<{ select: typeof select; }>) => {
+      const reasons: { en: string; vi: string; }[] = [];
+      const add = (en: string, vi: string) => reasons.push({ en, vi });
+      if (room.id === b.roomId) add('Current room', 'Phòng hiện tại');
+      if (!room.sellable) add('Not available for sale', 'Ngừng mở bán');
+      if (room.cleaningStatus === 'DIRTY') add('Dirty · needs cleaning', 'Phòng bẩn · cần dọn');
+      else if (room.cleaningStatus !== 'INSPECTED') add('Clean · awaiting inspection', 'Đã dọn · chờ kiểm tra');
+      if (room.blocks.length) add('Maintenance overlaps stay', 'Trùng lịch bảo trì');
+      if (room.bookings.some(item => item.status === 'CHECKED_IN')) add('Occupied', 'Đang có khách');
+      if (room.bookings.some(item => item.status === 'CONFIRMED')) add('Reservation overlaps stay', 'Trùng lịch đặt phòng');
+      if (room.bookings.some(item => item.status === 'PENDING')) add('Active payment hold', 'Đang giữ phòng chờ thanh toán');
+      return {
+        value: room.number, labelEn: room.number, labelVi: room.number,
+        disabled: reasons.length > 0,
+        detailEn: reasons.length ? reasons.map(reason => reason.en).join(' · ') : 'Available · inspected',
+        detailVi: reasons.length ? reasons.map(reason => reason.vi).join(' · ') : 'Khả dụng · đã kiểm tra',
+      };
+    };
     const items = rooms.slice(0, 5).map(option);
     const pinned = chosen && !items.some(item => item.value === chosen) ? await this.db.physicalRoom.findFirst({ where: { AND: [base, { number: chosen }] }, select }) : null;
     return { items, nextCursor: rooms.length > 5 ? items[4]!.value : null, selected: pinned ? option(pinned) : null };
@@ -342,7 +376,7 @@ export class BookingService {
       const current = await tx.booking.findUniqueOrThrow({ where: { id: b.id }, include: { payments: true, room: true } });
       if (current.status !== b.status || current.roomId !== b.roomId || current.roomTypeId !== b.roomTypeId || current.checkIn.valueOf() !== b.checkIn.valueOf() || current.checkOut.valueOf() !== b.checkOut.valueOf()) throw new ConflictException('Booking status has changed.');
       if (dto.expectedUpdatedAt && Date.parse(dto.expectedUpdatedAt) !== current.updatedAt.valueOf()) throw new ConflictException('Booking status has changed.');
-      const where = this.assignmentWhere(current);
+      const { where } = this.assignmentRules(current);
       if (dto.roomNumber === current.room.number) throw new ConflictException('Select a different room.');
       const candidate = await tx.physicalRoom.findFirst({ where: { AND: [where, { number: dto.roomNumber }] } });
       if (!candidate) throw new ConflictException('The selected room is no longer available for this reservation.');

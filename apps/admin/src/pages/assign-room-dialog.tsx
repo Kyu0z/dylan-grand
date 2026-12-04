@@ -7,7 +7,7 @@ import { useLocale } from '../lib/locale';
 import { useRealtime, usePeerList } from '../lib/realtime';
 import { type Row, obj, pathId, str } from './business-ui';
 
-export function AssignRoomDialog({ booking, onClose, onDone }: { booking: Row; onClose: () => void; onDone: () => void }) {
+export function AssignRoomDialog({ booking, onClose, onDone }: { booking: Row; onClose: () => void; onDone: () => void; }) {
   const { t, language } = useLocale();
   const { api } = useAdminAuth();
   const { subscribe } = useRealtime();
@@ -17,7 +17,8 @@ export function AssignRoomDialog({ booking, onClose, onDone }: { booking: Row; o
   const [reason, setReason] = useState('');
   const [valid, setValid] = useState(false);
   const [checking, setChecking] = useState(true);
-  const onValidityChange = useCallback((available: boolean, pending: boolean) => { setValid(available); setChecking(pending); }, []);
+  const [unavailableReason, setUnavailableReason] = useState<string>();
+  const onValidityChange = useCallback((available: boolean, pending: boolean, detail?: string) => { setValid(available); setChecking(pending); setUnavailableReason(detail); }, []);
   const [refreshKey, setRefreshKey] = useState(0);
   const [bookingChanged, setBookingChanged] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -50,8 +51,9 @@ export function AssignRoomDialog({ booking, onClose, onDone }: { booking: Row; o
       </div>
       {!!peers.length && <p className="live-change-warning">{t(L('Other staff are viewing this reservation:', 'Nhân viên khác đang xem đặt phòng:'))} {peers.map(p => p.name).join(', ')}</p>}
       {bookingChanged && <p role="alert" className="live-change-warning">{t(L('Reservation changed. Close and reopen to review the current details.', 'Đặt phòng đã thay đổi. Đóng và mở lại để kiểm tra thông tin mới.'))}</p>}
-      <RemoteSelect endpoint={`${endpoint}/room-options`} refreshKey={refreshKey} label={t(L('Available replacement room', 'Phòng thay thế khả dụng'))} value={room} onChange={e => { if (busy || room === e.target.value) return; setValid(false); setRoom(e.target.value); }} onValidityChange={onValidityChange} />
-      {!!room && !valid && <p className="field-help" role="status">{t(checking ? L('Checking selected room availability…', 'Đang kiểm tra phòng đã chọn…') : L('The selected room could not be verified. Select another room or retry.', 'Không thể xác nhận phòng đã chọn còn khả dụng. Chọn phòng khác hoặc thử lại.'))}</p>}
+      <RemoteSelect endpoint={`${endpoint}/room-options`} refreshKey={refreshKey} disabled={busy || bookingChanged} label={t(L('Rooms of this type', 'Phòng cùng hạng'))} value={room} onChange={e => { if (busy || room === e.target.value) return; setValid(false); setUnavailableReason(undefined); setRoom(e.target.value); }} onValidityChange={onValidityChange} />
+      <p className="field-help">{t(L('Unavailable rooms are shown with their reasons and cannot be selected.', 'Phòng chưa đủ điều kiện vẫn hiển thị lý do và không thể chọn.'))}</p>
+      {!!room && !valid && <p className={unavailableReason && !checking ? 'live-change-warning' : 'field-help'} role="status">{!checking && unavailableReason ? unavailableReason : t(checking ? L('Checking selected room availability…', 'Đang kiểm tra phòng đã chọn…') : L('The selected room could not be verified. Select another room or retry.', 'Không thể xác nhận phòng đã chọn còn khả dụng. Chọn phòng khác hoặc thử lại.'))}</p>}
       <TextArea label={t(L('Reason', 'Lý do'))} value={reason} maxLength={300} required disabled={busy} onChange={e => setReason(e.target.value)} />
       {transfer && <p className="field-help">{t(L('The old room becomes Dirty after a successful transfer. An overdue stay must be extended or checked out first.', 'Phòng cũ chuyển sang cần dọn sau khi chuyển phòng thành công. Khách quá hạn cần gia hạn hoặc trả phòng trước.'))}</p>}
       <div className="live-actions">
