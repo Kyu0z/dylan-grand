@@ -10,6 +10,10 @@ import { IMAGE_ACCEPT, readImageFile } from '../lib/image-upload';
 import { useLocale } from '../lib/locale';
 import { L, formatMoney } from '../lib/domain';
 const paths: Record<string, ReactNode> = {
+  receipt: <path d="M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2Z M9 9h6m-6 4h6" />,
+  sliders: <><path d="M3 6h18M3 12h18M3 18h18" /><path d="M8 3v6m8 0v6m-6 0v6" strokeWidth="2.5" /></>,
+  'package-plus': <><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M12 7v10M7 12h10" /></>,
+  refund: <path d="m8 5-5 5 5 5M3 10h11a5 5 0 0 1 0 10h-4" />,
   grid: <>
     <rect x="3" y="3" width="7" height="7" rx="1" />
     <rect x="14" y="3" width="7" height="7" rx="1" />
@@ -297,13 +301,14 @@ export function PageHeader({ title, description, action }: {
     </div>}
   </div>;
 }
-export function Metric({ label, value, delta, icon }: {
+export function Metric({ label, value, delta, icon, className = '' }: {
   label: ReactNode;
   value: ReactNode;
   delta?: string;
   icon?: string;
+  className?: string;
 }) {
-  return <div className="metric">
+  return <div className={`metric ${className}`}>
     <div className="metric-top">
       <span>
         {label}

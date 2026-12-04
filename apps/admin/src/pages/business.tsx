@@ -1,3 +1,5 @@
+import { folioAvailability } from '../lib/folio-availability';
+import { FolioAction, FolioSection } from './payment-folio';
 import { useBookingPresence, useRealtime } from '../lib/realtime';
 import { FrontDeskIcon, checkoutDeadline, useFrontDeskHeight } from './front-desk-visuals';
 import { AssignRoomDialog } from './assign-room-dialog';
@@ -573,6 +575,7 @@ function Payments() {
   });
   const peers = useBookingPresence(o.actionState?.bookingCode || code, o.actionState?.presenceOperation ?? 'viewing');
   const b = folio.data;
+  const availability = b ? folioAvailability(b, folio.refreshing, folio.refreshFailed) : null;
   const base = `/admin/payments/reservations/${pathId(code)}`;
   const serviceBase = '/admin/promotions';
   const payment = (refund: boolean) => o.action(refund ? L('Record refund', 'Ghi nhận hoàn tiền') : L('Record payment', 'Ghi nhận thu tiền'), `${base}/${refund ? 'manual-refund' : 'manual-payment'}`, 'POST', [
@@ -597,35 +600,46 @@ function Payments() {
     setOptionsRevision(value => value + 1);
   }}>
     {!!peers.length && <div className="fd-presence"><Icon name="users" />{o.t(L('Staff also viewing / editing', 'Nhân viên đang cùng xem / thao tác'))}: {peers.map(peer => peer.name).join(', ')}</div>}
-    <Card title={o.t(L('Reservation folio', 'Công nợ đặt phòng'))}>
+    <Card className="reservation-folio" title={o.t(L('Reservation folio', 'Công nợ đặt phòng'))}>
       <RemoteSelect source="reservations" refreshKey={optionsRevision} label={o.t(L('Reservation', 'Đặt phòng'))} value={code} onChange={e => setCode(e.target.value)} />
       {code && <DataState {...folio} shape="folio">
-        {b && <>
-          <div className="metric-grid three">
-            <Metric label={o.t(L('Due', 'Phải thu'))} value={<Cash value={b.dueVnd} />} />
-            <Metric label={o.t(L('Net received', 'Đã thu ròng'))} value={<Cash value={b.netReceived} />} />
-            <Metric label={o.t(L('Balance', 'Còn phải thu'))} value={<Cash value={b.balanceVnd} />} />
+        {b && availability && <div className="folio-editorial">
+          <div className="folio-booking-context">
+            <Icon name="clipboard" size={18} />
+            <strong>{str(b.code) || code}</strong>
+            <Badge tone={b.bookingStatus === 'CHECKED_IN' ? 'success' : 'neutral'}><StatusValue value={b.bookingStatus} /></Badge>
           </div>
-          {b.arrivalPaymentLocked === true && num(b.balanceVnd) > 0 && <p className="field-help">{o.t(b.arrivalMutationLocked === true ? L('Arrival hold expired. Review the reservation in Front Desk.', 'Đã hết hạn giữ phòng. Kiểm tra đặt phòng tại Lễ tân.') : L('Remaining balance is due at check-out.', 'Số dư được thu khi trả phòng.'))}</p>}
-          <RowActions>
-            {num(b.balanceVnd) > 0 && b.arrivalPaymentLocked !== true && b.bookingStatus !== 'EXPIRED' && !(b.bookingStatus === 'PENDING' && b.paymentOrder) && <Act label={L('Record payment', 'Ghi nhận thu tiền')} onClick={() => payment(false)} />}
-            {o.manager && num(b.balanceVnd) < 0 && !b.paymentOrder && <Act label={L('Record refund', 'Ghi nhận hoàn tiền')} onClick={() => payment(true)} />}
-            {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'VNPAY' && <Act label={L('Approve VNPAY refund', 'Duyệt hoàn tiền VNPAY')} onClick={() => o.action(L('Approve sandbox refund', 'Duyệt hoàn tiền Sandbox'), `${base}/vnpay-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Unknown results must be reconciled before retrying.', 'Kết quả chưa rõ cần đối soát trước khi thử lại.'))} />}
-            {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'MOCK' && <Act label={L('Approve mock refund', 'Duyệt hoàn tiền giả lập')} onClick={() => o.action(L('Approve test refund', 'Duyệt hoàn tiền thử nghiệm'), `${base}/mock-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Development only. No real money is transferred.', 'Chỉ kiểm thử. Không chuyển tiền thật.'))} />}
-            {o.manager && b.arrivalMutationLocked !== true && !['CANCELLED', 'NO_SHOW', 'EXPIRED', 'CHECKED_OUT'].includes(str(b.bookingStatus)) && <Act label={L('Adjust folio', 'Điều chỉnh công nợ')} onClick={() => o.action(L('Adjust folio', 'Điều chỉnh công nợ'), `${base}/adjustments`, 'POST', [{ ...amountField, min: -2000000000 }, reason], (v, id) => ({ amountVnd: Number(v.amountVnd), reason: v.reason, idempotencyKey: id }))} />}
-            {b.arrivalMutationLocked !== true && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.bookingStatus)) && <Act label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', optionSource: 'services' }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />}
-          </RowActions>
-          <Table resetKey={code} data={rows(b.services)} columns={[
-            col('service', 'Service', 'Dịch vụ', r => str(obj(r.service).name)),
-            col('quantity', 'Quantity', 'Số lượng'),
-            cashCol('totalVnd', 'Total', 'Tổng'),
-            statusCol('status', 'Status', 'Trạng thái'),
-            col('actions', 'Actions', 'Thao tác', r => r.status === 'REQUESTED' && <RowActions>
-              {['fulfill', 'cancel'].map(kind => <Act key={kind} label={kind === 'fulfill' ? L('Fulfill', 'Đã cung cấp') : L('Cancel', 'Hủy')} onClick={() => o.action(kind === 'fulfill' ? L('Fulfill service', 'Cung cấp dịch vụ') : L('Cancel service', 'Hủy dịch vụ'), `${serviceBase}/orders/${pathId(r.id)}/${kind}`, 'POST')} />)}
-            </RowActions>)
-          ]} />
-          <Table resetKey={code} data={rows(b.adjustments)} columns={[cashCol('amountVnd', 'Adjustment', 'Điều chỉnh'), col('reason', 'Reason', 'Lý do'), dateCol('createdAt', 'Date', 'Ngày')]} />
-        </>}
+          <div className="metric-grid three folio-metrics">
+            <Metric className="folio-metric" icon="receipt" label={o.t(L('Due', 'Phải thu'))} value={<Cash value={b.dueVnd} />} delta={o.t(L('Total payment obligation', 'Nghĩa vụ thanh toán'))} />
+            <Metric className="folio-metric" icon="check" label={o.t(L('Net received', 'Đã thu ròng'))} value={<Cash value={b.netReceived} />} delta={o.t(L('Payments less refunds', 'Đã thu trừ hoàn tiền'))} />
+            <Metric className={`folio-metric folio-balance ${availability.balance < 0 ? 'is-refund' : availability.balance === 0 ? 'is-settled' : 'is-due'}`} icon="wallet" label={o.t(availability.balance < 0 ? L('To refund', 'Cần hoàn') : availability.balance === 0 ? L('Zero balance', 'Số dư bằng 0') : L('Balance', 'Còn phải thu'))} value={<Cash value={Math.abs(availability.balance)} />} delta={o.t(availability.balance === 0 ? L('No outstanding balance', 'Không còn công nợ') : availability.balance < 0 ? L('Credit balance · review refund eligibility', 'Số dư thừa · kiểm tra điều kiện hoàn') : L('Outstanding balance', 'Số dư hiện tại'))} />
+          </div>
+          {folio.refreshFailed && <div className="folio-refresh-warning" role="alert"><Icon name="info" size={16} /><span>{o.t(L('Unable to refresh. Review the latest folio before recording a transaction.', 'Không thể đồng bộ. Kiểm tra công nợ mới nhất trước khi ghi giao dịch.'))}</span><Button variant="secondary" onClick={folio.reload}>{o.t(L('Retry', 'Thử lại'))}</Button></div>}
+          <FolioSection title={L('Folio actions', 'Thao tác công nợ')} icon="wallet">
+            <div className="folio-actions">
+              <FolioAction tone="pay" icon="wallet" reason={availability.payment} label={L('Record payment', 'Ghi nhận thu tiền')} onClick={() => payment(false)} />
+              {o.manager && num(b.balanceVnd) < 0 && !b.paymentOrder && <FolioAction tone="refund" icon="refund" reason={availability.refund} label={L('Record refund', 'Ghi nhận hoàn tiền')} onClick={() => payment(true)} />}
+              {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'VNPAY' && <FolioAction tone="refund" icon="refund" reason={availability.refund} label={L('Approve VNPAY refund', 'Duyệt hoàn tiền VNPAY')} onClick={() => o.action(L('Approve sandbox refund', 'Duyệt hoàn tiền Sandbox'), `${base}/vnpay-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Unknown results must be reconciled before retrying.', 'Kết quả chưa rõ cần đối soát trước khi thử lại.'))} />}
+              {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'MOCK' && <FolioAction tone="refund" icon="refund" reason={availability.refund} label={L('Approve mock refund', 'Duyệt hoàn tiền giả lập')} onClick={() => o.action(L('Approve test refund', 'Duyệt hoàn tiền thử nghiệm'), `${base}/mock-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Development only. No real money is transferred.', 'Chỉ kiểm thử. Không chuyển tiền thật.'))} />}
+              {o.manager && <FolioAction tone="adjust" icon="sliders" reason={availability.mutation} label={L('Adjust folio', 'Điều chỉnh công nợ')} onClick={() => o.action(L('Adjust folio', 'Điều chỉnh công nợ'), `${base}/adjustments`, 'POST', [{ ...amountField, min: -2000000000 }, reason], (v, id) => ({ amountVnd: Number(v.amountVnd), reason: v.reason, idempotencyKey: id }))} />}
+              <FolioAction tone="service" icon="package-plus" reason={availability.mutation} label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', optionSource: 'services' }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />
+            </div>
+          </FolioSection>
+          <FolioSection title={L('Extra services', 'Dịch vụ phát sinh')} icon="sparkles" count={rows(b.services).length}>
+            <Table resetKey={code} data={rows(b.services)} columns={[
+              col('service', 'Service', 'Dịch vụ', r => str(obj(r.service).name)),
+              col('quantity', 'Quantity', 'Số lượng'),
+              cashCol('totalVnd', 'Total', 'Tổng'),
+              statusCol('status', 'Status', 'Trạng thái'),
+              col('actions', 'Actions', 'Thao tác', r => r.status === 'REQUESTED' && <div className="folio-service-actions">
+                {['fulfill', 'cancel'].map(kind => <FolioAction key={kind} compact tone={kind === 'fulfill' ? 'pay' : 'refund'} icon={kind === 'fulfill' ? 'check' : 'close'} reason={availability.mutation} label={kind === 'fulfill' ? L('Fulfill', 'Đã cung cấp') : L('Cancel', 'Hủy')} onClick={() => o.action(kind === 'fulfill' ? L('Fulfill service', 'Cung cấp dịch vụ') : L('Cancel service', 'Hủy dịch vụ'), `${serviceBase}/orders/${pathId(r.id)}/${kind}`, 'POST')} />)}
+              </div>)
+            ]} />
+          </FolioSection>
+          <FolioSection title={L('Folio adjustment history', 'Lịch sử điều chỉnh công nợ')} icon="sliders" count={rows(b.adjustments).length}>
+            <Table resetKey={code} data={rows(b.adjustments)} columns={[cashCol('amountVnd', 'Adjustment', 'Điều chỉnh'), col('reason', 'Reason', 'Lý do'), dateCol('createdAt', 'Date', 'Ngày')]} />
+          </FolioSection>
+        </div>}
       </DataState>}
     </Card>
     {canManage && <DataState {...online}><Card title={o.t(L('Online payment orders', 'Lệnh thanh toán trực tuyến'))}><Table pinnedFirst data={online.items} pagination={online.pagination} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(r.booking).code)), col('provider', 'Provider', 'Nhà cung cấp'), col('environment', 'Environment', 'Môi trường'), col('channel', 'Channel', 'Kênh'), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('transactionRef', 'Transaction', 'Mã giao dịch'), dateTimeCol('expiresAt', 'Expiry', 'Hết hạn'), col('action', 'Actions', 'Thao tác', r => r.provider === 'VNPAY' && <Act label={L('Reconcile', 'Đối soát')} onClick={() => o.action(L('Query VNPAY payment', 'Truy vấn thanh toán VNPAY'), `/admin/payments/online-orders/${pathId(r.id)}/reconcile`, 'POST', [], undefined, L('Query the provider; confirm only a verified successful transaction.', 'Truy vấn nhà cung cấp; chỉ xác nhận giao dịch thành công đã xác minh.'))} />)]} /></Card></DataState>}
@@ -645,13 +659,14 @@ function Payments() {
     {o.dialog}
   </Frame>;
 }
+const housekeepingIcon = (status: string) => status === 'CLEAN' ? 'sparkles' : status === 'INSPECTED' ? 'shield' : 'info';
 function Housekeeping() {
   const d = useData<Row[]>('/admin/housekeeping');
   const o = useOps(d.reload);
   return <Frame path="/housekeeping" reload={d.reload}>
     <DataState {...d}>
       <div className="metric-grid three">
-        {['DIRTY', 'CLEAN', 'INSPECTED'].map(s => <Metric key={s} label={o.t(L(s === 'DIRTY' ? 'Dirty' : s === 'CLEAN' ? 'Clean' : 'Inspected', s === 'DIRTY' ? 'Cần dọn' : s === 'CLEAN' ? 'Đã dọn' : 'Đã kiểm tra'))} value={rows(d.data).filter(r => r.cleaningStatus === s).length} icon="sparkles" />)}
+        {['DIRTY', 'CLEAN', 'INSPECTED'].map(s => <Metric key={s} className={`hk-metric hk-metric-${s.toLowerCase()}`} label={o.t(L(s === 'DIRTY' ? 'Dirty' : s === 'CLEAN' ? 'Clean' : 'Inspected', s === 'DIRTY' ? 'Cần dọn' : s === 'CLEAN' ? 'Đã dọn' : 'Đã kiểm tra'))} value={rows(d.data).filter(r => r.cleaningStatus === s).length} icon={housekeepingIcon(s)} />)}
       </div>
       <Card>
         <Table pinnedFirst data={rows(d.data)} columns={[
@@ -659,7 +674,7 @@ function Housekeeping() {
           col('floor', 'Floor', 'Tầng'),
           statusCol('cleaningStatus', 'Status', 'Trạng thái'),
           col('actions', 'Actions', 'Thao tác', r => <RowActions>
-            {(r.cleaningStatus === 'DIRTY' ? ['CLEAN'] : r.cleaningStatus === 'CLEAN' ? ['DIRTY', 'INSPECTED'] : ['DIRTY']).map(s => <Button key={s} type="button" variant="secondary" className={`hk-action hk-action-${s.toLowerCase()}`} icon={s === 'CLEAN' ? 'sparkles' : s === 'INSPECTED' ? 'shield' : 'info'} onClick={() => o.action(L('Update housekeeping', 'Cập nhật buồng phòng'), `/admin/housekeeping/rooms/${pathId(r.number)}`, 'PATCH', [], () => ({ status: s }), L(`Mark room ${str(r.number)} as ${s.toLowerCase()}?`, `Xác nhận phòng ${str(r.number)} ${s === 'CLEAN' ? 'đã dọn' : s === 'INSPECTED' ? 'đã kiểm tra' : 'cần dọn'}?`))}>{o.t(s === 'CLEAN' ? L('Mark clean', 'Đã dọn') : s === 'INSPECTED' ? L('Inspect', 'Đã kiểm tra') : L('Mark dirty', 'Cần dọn'))}</Button>)}
+            {(r.cleaningStatus === 'DIRTY' ? ['CLEAN'] : r.cleaningStatus === 'CLEAN' ? ['DIRTY', 'INSPECTED'] : ['DIRTY']).map(s => <Button key={s} type="button" variant="secondary" className={`hk-action hk-action-${s.toLowerCase()}`} icon={housekeepingIcon(s)} onClick={() => o.action(L('Update housekeeping', 'Cập nhật buồng phòng'), `/admin/housekeeping/rooms/${pathId(r.number)}`, 'PATCH', [], () => ({ status: s }), L(`Mark room ${str(r.number)} as ${s.toLowerCase()}?`, `Xác nhận phòng ${str(r.number)} ${s === 'CLEAN' ? 'đã dọn' : s === 'INSPECTED' ? 'đã kiểm tra' : 'cần dọn'}?`))}>{o.t(s === 'CLEAN' ? L('Mark clean', 'Đã dọn') : s === 'INSPECTED' ? L('Inspect', 'Đã kiểm tra') : L('Mark dirty', 'Cần dọn'))}</Button>)}
           </RowActions>)
         ]} />
       </Card>
