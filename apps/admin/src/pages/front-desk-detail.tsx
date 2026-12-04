@@ -5,7 +5,7 @@ import { useAdminAuth } from '../lib/admin-auth';
 import { useLocale } from '../lib/locale';
 import { L, type Localized } from '../lib/domain';
 import { displayPickerValue, hotelNow } from '../lib/date-picker';
-import { Cash, StatusValue, displayDate, num, obj, pathId, rows, str, type Row } from './business-ui';
+import { Cash, StatusValue, date, displayDate, num, obj, pathId, rows, str, type Row } from './business-ui';
 
 export type FrontDeskTab = 'arrivals' | 'upcoming' | 'inHouse' | 'departures';
 const plan = (r: Row) => r.ratePlan === 'NON_REFUNDABLE' ? L('Non-refundable', 'Không hoàn tiền') : L('Flexible', 'Linh hoạt');
@@ -76,6 +76,8 @@ export function FrontDeskDetail({ booking: r, tab, clock, actionsDisabled = fals
   const balance = num(r.balanceVnd);
   const canCheckIn = state.canCheckIn === true && r.roomReady === true;
   const canCheckOut = inHouse && balance === 0 && !pending.length;
+  const checkoutAt = Date.parse(str(policy.checkOutAt) || `${date(r.checkOut)}T12:00:00+07:00`);
+  const transferOverdue = inHouse && Number.isFinite(checkoutAt) && clock >= checkoutAt;
   const action = (operation: string, label: Localized, icon: string, variant: 'primary' | 'secondary' | 'danger' = 'secondary', disabled = false) => <Button icon={icon} variant={variant} disabled={disabled || actionsDisabled} onClick={() => onAction(operation)}>{t(label)}</Button>;
   const folio = `/payments?reservation=${encodeURIComponent(str(r.code))}`;
   const checkout = action('check-out', L('Check out', 'Trả phòng'), 'door', 'primary', !canCheckOut);
@@ -88,7 +90,8 @@ export function FrontDeskDetail({ booking: r, tab, clock, actionsDisabled = fals
       <div className="fd-primary-action">{expired && noShow ? action('no-show', L('Mark no-show', 'Xác nhận không đến'), 'close', 'danger') : expired ? null : confirmed && tab === 'arrivals' ? action('check-in', L('Check in', 'Nhận phòng'), 'key', 'primary', !canCheckIn) : confirmed ? action('arrival', L('Arrival update', 'Cập nhật giờ đến'), 'calendar', 'primary') : inHouse && tab === 'departures' ? checkout : inHouse ? action('extend', L('Extend stay', 'Gia hạn lưu trú'), 'calendar', 'primary') : null}</div>
     </div>
     {!expired && <div className="fd-secondary-actions">
-      {(confirmed || inHouse) && action('assign', L('Assign / transfer', 'Gán / chuyển phòng'), 'bed')}
+      {(confirmed || inHouse) && action('assign', L('Assign / transfer', 'Gán / chuyển phòng'), 'bed', 'secondary', transferOverdue)}
+      {transferOverdue && <span className="field-help">{tr('Extend the stay or check out before transferring.', 'Gia hạn hoặc trả phòng trước khi chuyển phòng.')}</span>}
       {confirmed && tab === 'arrivals' && action('arrival', L('Arrival update', 'Cập nhật giờ đến'), 'calendar')}
       {noShow && action('no-show', L('Mark no-show', 'Xác nhận không đến'), 'close', 'danger')}
       {inHouse && tab === 'departures' && action('extend', L('Extend stay', 'Gia hạn lưu trú'), 'calendar')}

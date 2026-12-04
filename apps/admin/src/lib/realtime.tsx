@@ -83,7 +83,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     const visible = () => {
       if (document.hidden) { if (connection.connected) connection.emit('presence:clear'); return; }
       if (connection.connected && desired.current) connection.emit('presence:set', desired.current);
-      if (ready) publish(resync); else void check();
+      // A live socket already delivers invalidations while the tab is hidden.
+      // Reconnect / sync:resync handles gaps; only fallback needs a foreground check.
+      if (!ready) void check();
     };
     document.addEventListener('visibilitychange', visible);
     return () => { active = false; if (timer !== undefined) clearTimeout(timer); clearInterval(fallback); clearInterval(presence); document.removeEventListener('visibilitychange', visible); connection.removeAllListeners(); connection.disconnect(); socket.current = null; desired.current = null; };

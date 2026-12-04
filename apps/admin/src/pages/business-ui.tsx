@@ -76,8 +76,8 @@ export function Cash({ value }: {
     {formatMoney(num(value), language)}
   </>;
 }
-type DataOptions = { keepPreviousData?: boolean; refreshKey?: number; live?: boolean };
-export function useData<T>(path: string | null, { keepPreviousData = true, refreshKey = 0, live = true }: DataOptions = {}) {
+type DataOptions = { keepPreviousData?: boolean; refreshKey?: number; live?: boolean; cachePaths?: boolean };
+export function useData<T>(path: string | null, { keepPreviousData = true, refreshKey = 0, live = true, cachePaths = false }: DataOptions = {}) {
   const { api } = useAdminAuth();
   const [state, setState] = useState<{
     path: string | null;
@@ -89,6 +89,7 @@ export function useData<T>(path: string | null, { keepPreviousData = true, refre
     refreshFailed: boolean;
     revision: number;
   }>({ path: null, requestKey: '', data: null, loading: true, refreshing: false, failed: false, refreshFailed: false, revision: 0 });
+  const cache = useRef(new Map<string, T>());
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion(n => n + 1), []);
   useLiveRefresh(path, reload, live);
@@ -100,12 +101,15 @@ export function useData<T>(path: string | null, { keepPreviousData = true, refre
       return;
     }
     setState(previous => {
-      const retain = keepPreviousData && previous.path === path && previous.data !== null;
-      return { ...previous, path, requestKey, data: retain ? previous.data : null, loading: !retain, refreshing: retain, failed: false, refreshFailed: false };
+      const cached = keepPreviousData && previous.path === path ? previous.data : cachePaths ? cache.current.get(path) ?? null : null;
+      const retain = cached !== null;
+      return { ...previous, path, requestKey, data: cached, loading: !retain, refreshing: retain, failed: false, refreshFailed: false };
     });
     api<T>(path, keepPreviousData ? { silentError: true } : undefined).then(data => {
-      if (active)
+      if (active) {
+        if (cachePaths) { cache.current.delete(path); cache.current.set(path, data); if (cache.current.size > 24) cache.current.delete(cache.current.keys().next().value!); }
         setState(previous => ({ path, requestKey, data, loading: false, refreshing: false, failed: false, refreshFailed: false, revision: previous.revision + 1 }));
+      }
     }).catch(() => {
       if (active)
         setState(previous => {
@@ -114,14 +118,15 @@ export function useData<T>(path: string | null, { keepPreviousData = true, refre
         });
     });
     return () => { active = false; };
-  }, [api, path, requestKey, keepPreviousData]);
+  }, [api, path, requestKey, keepPreviousData, cachePaths]);
   const samePath = state.path === path;
+  const cached = !samePath && cachePaths && path ? cache.current.get(path) ?? null : null;
   const retained = samePath && keepPreviousData && state.data !== null;
   const pending = samePath && state.requestKey !== requestKey;
   return {
-    ...(samePath ? state : { path, requestKey, data: null, loading: Boolean(path), refreshing: false, failed: false, refreshFailed: false, revision: state.revision }),
-    loading: Boolean(path) && (!samePath || state.loading || (pending && !retained)),
-    refreshing: Boolean(path) && samePath && (state.refreshing || (pending && retained)),
+    ...(samePath ? state : { path, requestKey, data: cached, loading: Boolean(path) && cached === null, refreshing: cached !== null, failed: false, refreshFailed: false, revision: state.revision }),
+    loading: Boolean(path) && (!samePath ? cached === null : state.loading || (pending && !retained)),
+    refreshing: Boolean(path) && (samePath ? state.refreshing || (pending && retained) : cached !== null),
     reload,
   };
 }
@@ -134,14 +139,14 @@ export function useDebouncedText(value: string, delay = 250) {
   }, [value, delay]);
   return debounced;
 }
-export function usePagedData(path: string | null, filters: Record<string, string> = {}, { initialPageSize = 5, keepPreviousData = true }: { initialPageSize?: number; keepPreviousData?: boolean } = {}) {
+export function usePagedData(path: string | null, filters: Record<string, string> = {}, { initialPageSize = 5, keepPreviousData = true, cachePaths = false }: { initialPageSize?: number; keepPreviousData?: boolean; cachePaths?: boolean } = {}) {
   const filterKey = new URLSearchParams(filters).toString();
   const [selection, setSelection] = useState({ page: 1, pageSize: initialPageSize, filterKey });
   const page = selection.filterKey === filterKey ? selection.page : 1;
   const params = new URLSearchParams(filterKey);
   params.set('page', String(page));
   params.set('pageSize', String(selection.pageSize));
-  const d = useData<PageResult<Row> & { counts?: Record<string, number>; nextBoundaryAt?: string | null }>(path ? `${path}?${params}` : null, { keepPreviousData });
+  const d = useData<PageResult<Row> & { counts?: Record<string, number>; nextBoundaryAt?: string | null; date?: string }>(path ? `${path}?${params}` : null, { keepPreviousData, cachePaths });
   const meta = d.data?.pagination ?? pageMeta(0, 1, selection.pageSize);
   useEffect(() => {
     if (selection.filterKey !== filterKey || (d.data && page !== meta.page)) {

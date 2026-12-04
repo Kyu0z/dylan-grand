@@ -1,9 +1,10 @@
-import { useBookingPresence } from '../lib/realtime';
+import { useBookingPresence, useRealtime } from '../lib/realtime';
+import { AssignRoomDialog } from './assign-room-dialog';
 import { RemoteSelect } from '../components/remote-select';
 import { LoadingRegion, Skeleton } from '../components/skeleton';
 import { mergePricingRates } from '../lib/pricing-table';
 import { displayPickerValue, hotelNow, nextPickerValue } from '../lib/date-picker';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LedgerPagination } from '../components/ledger-pagination';
 import { ExtendStayDialog } from './extend-stay-dialog';
 import { FrontDeskDetail, FrontDeskGuest, NoShowDialog, type FrontDeskTab } from './front-desk-detail';
@@ -437,19 +438,28 @@ function FrontDesk() {
   const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
   useEffect(() => { const fn = () => { const code = new URLSearchParams(window.location.search).get('reservation') ?? ''; setTab('arrivals'); setSearch(code); setSelected(code); }; window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
   const [extension, setExtension] = useState<Row | null>(null);
+  const [assignment, setAssignment] = useState<Row | null>(null);
+  const { status: socketStatus } = useRealtime();
+  const detailScroll = useRef<HTMLElement>(null);
+  const listScroll = useRef<HTMLDivElement>(null);
   const [noShow, setNoShow] = useState<Row | null>(null);
   const [clock, setClock] = useState(Date.now);
   const debouncedSearch = useDebouncedText(search);
-  const d = usePagedData('/admin/front-desk', { tab, search: debouncedSearch }, { initialPageSize: 20, keepPreviousData: true });
+  const d = usePagedData('/admin/front-desk', { tab, search: debouncedSearch }, { initialPageSize: 20, keepPreviousData: true, cachePaths: true });
+  const lastCounts = useRef<Record<string, number>>({});
+  useEffect(() => { if (d.data?.counts && !d.refreshing) lastCounts.current = d.data.counts; }, [d.data, d.refreshing]);
+  const counts = d.refreshing && Object.keys(lastCounts.current).length ? lastCounts.current : d.data?.counts ?? lastCounts.current;
   const row = d.items.find(item => rcode(item) === selected) ?? d.items[0];
   const code = row ? rcode(row) : '';
   // Keep the actual selection when the list is reordered by a new arrival deadline.
   useEffect(() => { if (code && code !== selected) setSelected(code); }, [code, selected]);
   // Fetch details once, after the list refresh succeeds; do not fetch the old selection twice.
-  const detail = useData<Row>(code ? `/admin/front-desk/reservations/${pathId(code)}` : null, { keepPreviousData: true, refreshKey: d.revision, live: false });
+  const detail = useData<Row>(code ? `/admin/front-desk/reservations/${pathId(code)}` : null, { keepPreviousData: true, refreshKey: d.revision, live: false, cachePaths: true });
+  useEffect(() => { detailScroll.current?.scrollTo({ top: 0 }); }, [code, tab]);
+  useEffect(() => { listScroll.current?.scrollTo({ top: 0 }); }, [tab, debouncedSearch, d.pagination.page, d.pageSize]);
   const reload = d.reload;
   const o = useOps(reload);
-  const peers = useBookingPresence(extension ? rcode(extension) : noShow ? rcode(noShow) : o.actionState?.bookingCode || code, extension ? 'extend' : noShow ? 'no-show' : o.actionState?.presenceOperation ?? 'viewing');
+  const peers = useBookingPresence(assignment ? rcode(assignment) : extension ? rcode(extension) : noShow ? rcode(noShow) : o.actionState?.bookingCode || code, assignment ? 'assign' : extension ? 'extend' : noShow ? 'no-show' : o.actionState?.presenceOperation ?? 'viewing');
   useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
   // No periodic API polling. Revalidate at a displayed reservation's actual eligibility
   // boundary or at hotel midnight, when the date-based tabs can change.
@@ -465,8 +475,12 @@ function FrontDesk() {
     });
     const globalBoundary = Date.parse(str(d.data.nextBoundaryAt));
     const next = Math.min(midnight, ...deadlines, ...(Number.isFinite(globalBoundary) && globalBoundary > now ? [globalBoundary] : []));
-    const timer = window.setTimeout(() => { setClock(Date.now()); reload(); }, Math.max(250, next - now + 150));
-    return () => window.clearTimeout(timer);
+    let fired = false;
+    const refreshBoundary = () => { if (fired) return; fired = true; setClock(Date.now()); reload(); };
+    const timer = window.setTimeout(refreshBoundary, Math.max(250, next - now + 150));
+    const visible = () => { if (!document.hidden && (d.data?.date !== today() || Date.now() >= next)) refreshBoundary(); };
+    document.addEventListener('visibilitychange', visible);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };
   }, [d.data, d.refreshing, d.refreshFailed, d.loading, d.failed, reload]);
   const busy = d.refreshing || detail.refreshing;
   const stale = d.refreshFailed || detail.refreshFailed;
@@ -476,12 +490,12 @@ function FrontDesk() {
     { key: 'inHouse', label: L('In-house', 'Đang lưu trú'), icon: 'bed' },
     { key: 'departures', label: L('Departures', 'Khách đi'), icon: 'door' },
   ];
-  const switchTab = (next: FrontDeskTab) => { setTab(next); setSelected(''); setSearch(''); };
+  const switchTab = (next: FrontDeskTab) => { if (next === tab) return; setTab(next); setSelected(''); setSearch(''); };
   const act = (r: Row, operation: string) => {
     if (busy || stale) return;
     const base = `/admin/front-desk/reservations/${pathId(r.code)}`;
     if (operation === 'extend') { setExtension(r); return; }
-    if (operation === 'assign') { o.action(L('Assign physical room', 'Gán phòng vật lý'), `${base}/assign-room`, 'POST', [field('roomNumber', 'Inspected room number', 'Số phòng đã kiểm tra', { initial: str(obj(r.room).number) }), reason]); return; }
+    if (operation === 'assign') { setAssignment(r); return; }
     if (operation === 'check-in') { o.action(L('Check in guest', 'Nhận phòng cho khách'), `${base}/check-in`, 'POST', [], undefined, L('Verify the guest identity and room readiness before confirming.', 'Kiểm tra danh tính khách và tình trạng phòng trước khi xác nhận.')); return; }
     if (operation === 'check-out') { o.action(L('Check out guest', 'Trả phòng cho khách'), `${base}/check-out`, 'POST', [], undefined, L('Settle the folio and all service orders first.', 'Hoàn tất công nợ và tất cả yêu cầu dịch vụ trước.')); return; }
     if (operation === 'no-show') { setNoShow(r); return; }
@@ -501,12 +515,12 @@ function FrontDesk() {
       ], detail: L('Record guest contact or agree an arrival time before the room hold expires. Recording contact does not extend the guaranteed room hold.', 'Ghi nhận liên hệ hoặc thống nhất giờ đến trước khi hết hạn giữ phòng. Ghi nhận liên hệ không kéo dài thời hạn giữ phòng.'), confirmLabel: L('Save arrival update', 'Lưu cập nhật giờ đến'), run: v => o.api(`${base}/late-arrival`, { method: 'POST', body: { contactMethod: v.contactMethod, reason: v.reason, ...(v.arrivalMode === 'AGREED' ? { expectedArrivalAt: new Date(`${v.expectedArrivalAt}+07:00`).toISOString() } : {}) } })
     });
   };
-  return <Frame path="/front-desk" reload={reload}>
+  return <Frame path="/front-desk" reload={reload} action={<span className={`fd-sync-indicator ${stale ? 'warning' : busy ? 'connecting' : socketStatus}`} role="status"><span className="fd-sync-dot" />{o.t(stale ? L('Refresh failed', 'Chưa thể đồng bộ') : busy ? L('Syncing', 'Đang đồng bộ') : socketStatus === 'live' ? L('Live', 'Đã kết nối') : L('Fallback sync', 'Đồng bộ dự phòng'))}</span>}>
     <div className="fd-master-metrics">
       {tabs.map(item => <button key={item.key} type="button" className="fd-master-metric" aria-pressed={tab === item.key} onClick={() => switchTab(item.key)}>
         <span><Icon name={item.icon} size={18} />{o.t(item.label)}</span>
-        <strong>{d.loading ? <Skeleton width="36px" /> : d.data?.counts?.[item.key] ?? '—'}</strong>
-        {item.key === 'arrivals' && !!d.data?.counts?.awaitingNoShow && <small className="fd-danger">{d.data.counts.awaitingNoShow} {o.t(L('awaiting no-show', 'chờ xác nhận không đến'))}</small>}
+        <strong>{counts[item.key] ?? (d.loading ? <Skeleton width="36px" /> : '—')}</strong>
+        {item.key === 'arrivals' && <small className="fd-danger fd-noshow-count">{counts.awaitingNoShow ?? 0} {o.t(L('awaiting no-show', 'chờ xác nhận không đến'))}</small>}
       </button>)}
     </div>
     <Card className="fd-master-card">
@@ -515,18 +529,19 @@ function FrontDesk() {
         <section className="fd-master-list" aria-label={o.t(L('Guest list', 'Danh sách khách'))}>
           <h3>{o.t(L('Guest list', 'Danh sách khách'))}</h3>
           <SearchBox value={search} onChange={value => { setSearch(value); setSelected(''); }} placeholder={o.t(L('Search reference, guest or room', 'Tìm mã đặt, khách hoặc phòng'))} />
-          <div className="fd-master-scroll" aria-busy={d.loading || d.refreshing}>
+          <div ref={listScroll} className="fd-master-scroll" aria-busy={d.loading || d.refreshing}>
             {d.loading ? Array.from({ length: Math.min(5, d.pageSize) }, (_, i) => <div key={i} className="fd-guest-card"><Skeleton width="60%" /><Skeleton /><Skeleton width="70%" /></div>) : d.failed ? <Button variant="secondary" onClick={d.reload}>{o.t(L('Unable to load. Retry', 'Không tải được. Thử lại'))}</Button> : d.items.length ? d.items.map(item => <FrontDeskGuest key={rcode(item)} booking={item} active={code === rcode(item)} tab={tab} clock={clock} onSelect={() => setSelected(rcode(item))} />) : <p className="field-help">{o.t(L('No reservations found.', 'Không có đặt phòng.'))}</p>}
           </div>
           <LedgerPagination {...d.pagination} />
         </section>
-        <section className="fd-master-detail" aria-label={o.t(L('Selected reservation', 'Đặt phòng đang chọn'))} aria-busy={detail.loading || busy}>
+        <section ref={detailScroll} className="fd-master-detail" aria-label={o.t(L('Selected reservation', 'Đặt phòng đang chọn'))} aria-busy={detail.loading || busy}>
           {!!peers.length && <div className="fd-presence" role="status"><div className="fd-presence-avatars" aria-hidden="true">{peers.slice(0, 4).map(peer => <span key={peer.userId}>{peer.name.trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toUpperCase()}</span>)}</div><div><strong>{o.t(L('Staff also viewing this reservation', 'Nhân viên đang cùng xem đặt phòng'))}</strong><span>{peers.map(peer => `${peer.name} · ${o.t(({ viewing: L('Viewing', 'Đang xem'), 'check-in': L('Checking in', 'Đang nhận phòng'), 'check-out': L('Checking out', 'Đang trả phòng'), assign: L('Assigning room', 'Đang gán phòng'), arrival: L('Updating arrival', 'Đang cập nhật giờ đến'), extend: L('Extending stay', 'Đang gia hạn'), 'no-show': L('Marking no-show', 'Đang xác nhận không đến'), payment: L('Recording payment', 'Đang thu tiền'), refund: L('Reviewing refund', 'Đang xử lý hoàn tiền') } as Record<string, Localized>)[peer.operation] ?? L('Working on reservation', 'Đang thao tác'))}`).join(' · ')}</span></div></div>}
-          {(busy || stale) && <div className={`fd-refresh-status${stale ? ' warning' : ''}`} role="status"><span>{o.t(stale ? L('Unable to refresh. The last loaded data is shown.', 'Chưa thể cập nhật. Đang hiển thị dữ liệu lần tải trước.') : L('Updating reservation…', 'Đang cập nhật đặt phòng…'))}</span>{stale && <Button variant="secondary" onClick={reload}>{o.t(L('Retry', 'Thử lại'))}</Button>}</div>}
+
           {detail.loading || d.loading ? <div className="skeleton-stack"><Skeleton width="55%" /><Skeleton /><Skeleton /><Skeleton width="75%" /></div> : detail.failed ? <Button variant="secondary" onClick={detail.reload}>{o.t(L('Unable to load details. Retry', 'Không tải được chi tiết. Thử lại'))}</Button> : detail.data && code && rcode(detail.data) === code ? <FrontDeskDetail key={code} booking={detail.data} tab={tab} clock={clock} actionsDisabled={busy || stale} onAction={operation => act(detail.data!, operation)} /> : <p className="field-help">{o.t(L('Select a reservation to view its details.', 'Chọn một đặt phòng để xem chi tiết.'))}</p>}
         </section>
       </div>
     </Card>
+    {assignment && <AssignRoomDialog booking={assignment} onClose={() => setAssignment(null)} onDone={() => { setAssignment(null); reload(); }} />}
     {noShow && <NoShowDialog booking={noShow} onClose={() => setNoShow(null)} onDone={() => { setNoShow(null); reload(); }} />}
     {extension && <ExtendStayDialog booking={extension} onClose={() => setExtension(null)} onDone={() => { setExtension(null); reload(); }} />}
     {o.dialog}

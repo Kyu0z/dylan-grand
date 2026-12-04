@@ -1,6 +1,10 @@
 // Stable server messages are translated at render time, so existing toasts react
 // to language changes. Unknown future messages stay readable in their original language.
 const viMessages: Record<string, string> = {
+  'Extend the stay or check out before transferring an overdue reservation.': 'Gia hạn hoặc trả phòng trước khi chuyển phòng cho khách đã quá hạn.',
+  'Select a different room.': 'Vui lòng chọn phòng khác phòng hiện tại.',
+  'The selected room is no longer available for this reservation.': 'Phòng đã chọn không còn khả dụng cho đặt phòng này.',
+
   "Remaining balance is due at check-out. Additional pre-arrival payments are not accepted.": "Số dư thu khi trả phòng. Không thu thêm trước khi nhận phòng.",
   "Resolve the exact outstanding initial payment before arrival.": "Đối soát đúng khoản thanh toán ban đầu còn thiếu trước khi nhận phòng.",
   "Cancellation is closed after scheduled check-in.": "Đã hết hạn hủy đặt phòng từ giờ nhận phòng dự kiến.",

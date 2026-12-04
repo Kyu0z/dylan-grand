@@ -1,5 +1,5 @@
 import { readPagination } from '../../core/pagination';
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../../common/auth/auth.guard';
 import { BookingService } from '../../core/booking.service';
@@ -15,6 +15,8 @@ export class AdminFrontDeskController {
     const request = readPagination(page, pageSize);
     return request ? this.bookings.pagedFrontDesk(request, tab, search) : this.bookings.frontDesk();
   }
+  @Get('reservations/:code/room-options') @Header('Cache-Control', 'no-store')
+  roomOptions(@Param('code') code: string, @Query('cursor') cursor?: string, @Query('search') search?: string, @Query('selected') selected?: string) { return this.bookings.assignableRoomOptions(code, cursor, search, selected); }
   @Post('reservations/:code/assign-room') @ApiOperation({ summary: '[DB] Assign or transfer room; check continuity and housekeeping' })
   assign(@Param('code') code: string, @Body() dto: AssignRoomDto, @Req() req: { user: { id: string } }) { return this.bookings.assignRoom(code, dto, req.user.id); }
   @Post('reservations/:code/check-in') @ApiOperation({ summary: '[DB] Check in confirmed reservation into inspected room' })

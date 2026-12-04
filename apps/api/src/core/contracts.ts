@@ -387,6 +387,10 @@ export class CancelBookingDto {
   lookupToken?: string;
 }
 export class AssignRoomDto {
+  @ApiPropertyOptional({ description: 'Reservation revision displayed when the room assignment was opened.' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  expectedUpdatedAt?: string;
   @ApiProperty({ example: '201' })
   @IsString()
   @MinLength(1)

@@ -233,20 +233,21 @@ export class HotelService {
   }
   // Room is held for the whole stay, rather than just decrementing separate daily counters.
   // This guarantees a continuous physical assignment and avoids fragmented inventory.
-  async freeRooms(client: Db, roomTypeId: string, start: Date, end: Date, exceptBookingId?: string) {
+  freeRoomWhere(roomTypeId: string, start: Date, end: Date, exceptBookingId?: string): Prisma.PhysicalRoomWhereInput {
     const now = new Date();
-    return client.physicalRoom.findMany({
-      where: {
-        roomTypeId, sellable: true,
-        blocks: { none: { startDate: { lt: end }, endDate: { gt: start } } },
-        bookings: {
-          none: {
-            ...(exceptBookingId ? { id: { not: exceptBookingId } } : {}),
-            OR: [{ checkIn: { lt: end }, checkOut: { gt: start }, OR: [{ status: { in: [...ACTIVE] } }, { status: 'PENDING', holdExpiresAt: { gt: now } }] }, { status: 'CHECKED_IN', checkOut: { lte: day(hotelToday()) } }],
-          }
-        },
-      }, orderBy: { number: 'asc' },
-    });
+    return {
+      roomTypeId, sellable: true,
+      blocks: { none: { startDate: { lt: end }, endDate: { gt: start } } },
+      bookings: {
+        none: {
+          ...(exceptBookingId ? { id: { not: exceptBookingId } } : {}),
+          OR: [{ checkIn: { lt: end }, checkOut: { gt: start }, OR: [{ status: { in: [...ACTIVE] } }, { status: 'PENDING', holdExpiresAt: { gt: now } }] }, { status: 'CHECKED_IN', checkOut: { lte: day(hotelToday()) } }],
+        }
+      },
+    };
+  }
+  async freeRooms(client: Db, roomTypeId: string, start: Date, end: Date, exceptBookingId?: string) {
+    return client.physicalRoom.findMany({ where: this.freeRoomWhere(roomTypeId, start, end, exceptBookingId), orderBy: { number: 'asc' } });
   }
   async availability(dto: SearchDatesDto & {
     adults: number;

@@ -295,29 +295,62 @@ export class BookingService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
+  /** Same eligibility predicate for the dropdown and the transactional mutation. */
+  private assignmentWhere(b: Prisma.BookingGetPayload<{ include: { payments: true } }>): Prisma.PhysicalRoomWhereInput {
+    if (b.status !== 'CONFIRMED' && b.status !== 'CHECKED_IN') throw new ConflictException('Cannot assign room at current booking status.');
+    const now = new Date();
+    const today = day(hotelToday());
+    const paidVnd = b.payments.reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
+    if (b.status === 'CONFIRMED' && arrivalState({ ...b, paidVnd }, now).expired) throw new ConflictException('Arrival hold expired. Mark no-show or resolve the payment exception.');
+    const checkout = snapshot(b.paymentPolicySnapshot)?.checkOutAt ?? hotelInstant(b.checkOut, '12:00').toISOString();
+    if (b.status === 'CHECKED_IN' && now >= new Date(checkout)) throw new ConflictException('Extend the stay or check out before transferring an overdue reservation.');
+    // Date-only inventory: on departure day before the checkout time, reserve the
+    // candidate for this calendar day conservatively (no same-day incoming overlap).
+    const start = b.status === 'CHECKED_IN' && today > b.checkIn ? today : b.checkIn;
+    const end = b.status === 'CHECKED_IN' && b.checkOut <= start ? new Date(start.valueOf() + 86_400_000) : b.checkOut;
+    if (end <= start) throw new ConflictException('Stay dates have ended.');
+    return {
+      AND: [this.hotel.freeRoomWhere(b.roomTypeId, start, end, b.id), { id: { not: b.roomId }, cleaningStatus: 'INSPECTED' },
+      ...(b.status === 'CHECKED_IN' ? [{ bookings: { none: { status: 'CHECKED_IN' as const, id: { not: b.id } } } }] : [])],
+    };
+  }
+
+  async assignableRoomOptions(code: string, cursor?: string, search?: string, selected?: string) {
+    const query = (value: string | undefined, max: number) => {
+      if (value === undefined) return '';
+      if (typeof value !== 'string' || value.length > max) throw new BadRequestException('Invalid option query.');
+      return value.trim();
+    };
+    const after = query(cursor, 20), needle = query(search, 120), chosen = query(selected, 20);
+    const b = await this.db.booking.findUnique({ where: { code }, include: { payments: true } });
+    if (!b) throw new NotFoundException('Booking not found.');
+    const base = this.assignmentWhere(b);
+    const select = { number: true } as const;
+    const rooms = await this.db.physicalRoom.findMany({ where: { AND: [base, { number: { ...(after ? { gt: after } : {}), ...(needle ? { contains: needle, mode: 'insensitive' } : {}) } }] }, select, orderBy: { number: 'asc' }, take: 6 });
+    const option = (room: { number: string }) => ({ value: room.number, labelEn: `${room.number} · Inspected`, labelVi: `${room.number} · Đã kiểm tra` });
+    const items = rooms.slice(0, 5).map(option);
+    const pinned = chosen && !items.some(item => item.value === chosen) ? await this.db.physicalRoom.findFirst({ where: { AND: [base, { number: chosen }] }, select }) : null;
+    return { items, nextCursor: rooms.length > 5 ? items[4]!.value : null, selected: pinned ? option(pinned) : null };
+  }
+
   async assignRoom(code: string, dto: AssignRoomDto, actorId: string) {
     const b = await this.requireBooking(code);
     if (!['CONFIRMED', 'CHECKED_IN'].includes(b.status)) throw new ConflictException('Cannot assign room at current booking status.');
     const result = await this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${b.roomTypeId}))`;
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${b.id}`}))`;
-      const current = await tx.booking.findUniqueOrThrow({ where: { id: b.id }, include: { payments: true } });
-      if (current.status === 'CONFIRMED') {
-        const paidVnd = current.payments.reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
-        if (arrivalState({ ...current, paidVnd }).expired) throw new ConflictException('Arrival hold expired. Mark no-show or resolve the payment exception.');
+      const current = await tx.booking.findUniqueOrThrow({ where: { id: b.id }, include: { payments: true, room: true } });
+      if (current.status !== b.status || current.roomId !== b.roomId || current.roomTypeId !== b.roomTypeId || current.checkIn.valueOf() !== b.checkIn.valueOf() || current.checkOut.valueOf() !== b.checkOut.valueOf()) throw new ConflictException('Booking status has changed.');
+      if (dto.expectedUpdatedAt && Date.parse(dto.expectedUpdatedAt) !== current.updatedAt.valueOf()) throw new ConflictException('Booking status has changed.');
+      const where = this.assignmentWhere(current);
+      if (dto.roomNumber === current.room.number) throw new ConflictException('Select a different room.');
+      const candidate = await tx.physicalRoom.findFirst({ where: { AND: [where, { number: dto.roomNumber }] } });
+      if (!candidate) throw new ConflictException('The selected room is no longer available for this reservation.');
+      const updated = await tx.booking.update({ where: { id: current.id }, data: { roomId: candidate.id } });
+      if (current.status === 'CHECKED_IN') {
+        await tx.physicalRoom.update({ where: { id: current.roomId }, data: { cleaningStatus: 'DIRTY' } });
       }
-      if (current.status !== b.status || current.roomId !== b.roomId || current.checkOut.valueOf() !== b.checkOut.valueOf()) throw new ConflictException('Booking status has changed.');
-      const candidate = await tx.physicalRoom.findUnique({ where: { number: dto.roomNumber } });
-      if (!candidate || candidate.roomTypeId !== b.roomTypeId || !candidate.sellable) throw new ConflictException('Room is not eligible for this room type.');
-      if (candidate.cleaningStatus !== 'INSPECTED') throw new ConflictException('Assigned room must be Inspected.');
-      const free = await this.hotel.freeRooms(tx, b.roomTypeId, b.checkIn, b.checkOut, b.id);
-      if (b.status === 'CHECKED_IN' && await tx.booking.count({ where: { roomId: candidate.id, status: 'CHECKED_IN', id: { not: b.id } } })) throw new ConflictException('Room is still occupied.');
-      if (!free.some((r) => r.id === candidate.id)) throw new ConflictException('Room already reserved or blocked for these dates.');
-      const updated = await tx.booking.update({ where: { id: b.id }, data: { roomId: candidate.id } });
-      if (b.status === 'CHECKED_IN' && b.roomId !== candidate.id) {
-        await tx.physicalRoom.update({ where: { id: b.roomId }, data: { cleaningStatus: 'DIRTY' } });
-      }
-      await tx.auditLog.create({ data: { actorId, entity: 'Booking', entityId: b.id, operation: 'CHANGE_ROOM', detail: { from: b.room.number, to: dto.roomNumber, reason: dto.reason } } });
+      await tx.auditLog.create({ data: { actorId, entity: 'Booking', entityId: current.id, operation: 'CHANGE_ROOM', detail: { from: current.room.number, to: dto.roomNumber, reason: dto.reason } } });
       return updated;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return this.get(result.code);
@@ -517,7 +550,7 @@ export class BookingService {
       date: today,
       arrivals: rows.filter((b) => b.status === 'CONFIRMED' && b.checkIn.toISOString().slice(0, 10) <= today),
       upcoming: rows.filter((b) => b.status === 'CONFIRMED' && b.checkIn.toISOString().slice(0, 10) > today),
-      inHouse: rows.filter((b) => b.status === 'CHECKED_IN'),
+      inHouse: rows.filter((b) => b.status === 'CHECKED_IN' && b.checkOut.toISOString().slice(0, 10) > today),
       departures: rows.filter((b) => b.status === 'CHECKED_IN' && b.checkOut.toISOString().slice(0, 10) <= today),
     };
   }
@@ -543,7 +576,7 @@ export class BookingService {
     const filters: Record<string, Prisma.BookingWhereInput> = {
       arrivals: { status: 'CONFIRMED', checkIn: { lte: date } },
       upcoming: { status: 'CONFIRMED', checkIn: { gt: date } },
-      inHouse: { status: 'CHECKED_IN' },
+      inHouse: { status: 'CHECKED_IN', checkOut: { gt: date } },
       departures: { status: 'CHECKED_IN', checkOut: { lte: date } },
     };
     if (!Object.prototype.hasOwnProperty.call(filters, tab)) throw new BadRequestException('Invalid front desk tab.');
