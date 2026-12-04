@@ -47,7 +47,7 @@ function PaymentTimeline({ booking: b }: { booking: Row; }) {
     {due !== num(b.totalVnd) && <div className="reservation-finance-line"><span>{t(L('Amount due after cancellation', 'Nghĩa vụ thanh toán sau hủy'))}</span><strong><Cash value={due} /></strong></div>}
     <div className="reservation-finance-line"><span>{t(L('Net received', 'Đã thu ròng'))}</span><strong><Cash value={b.paidVnd} /></strong></div>
     <div className="reservation-balance"><span>{t(balance < 0 ? L('Refund due', 'Cần hoàn') : L('Outstanding balance', 'Còn phải thu'))}</span><strong><Cash value={Math.abs(balance)} /></strong></div>
-    {balance > 0 && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.status)) && policy.balanceDue && <small>{t(policy.balanceDue === 'CHECK_OUT' ? L('Balance due at check-out', 'Thu số dư khi trả phòng') : L('Balance due at check-in', 'Thu số dư khi nhận phòng'))}</small>}
+    {balance > 0 && ['CONFIRMED', 'CHECKED_IN'].includes(str(b.status)) && Boolean(policy.balanceDue) && <small>{t(policy.balanceDue === 'CHECK_OUT' ? L('Balance due at check-out', 'Thu số dư khi trả phòng') : L('Balance due at check-in', 'Thu số dư khi nhận phòng'))}</small>}
   </Section>;
 }
 function CancellationDialog({ booking, hotel, onClose, onDone }: { booking: Row; hotel: boolean; onClose: () => void; onDone: () => void; }) {
