@@ -11,7 +11,7 @@ import { bookedPolicy, feeAmount, policyFingerprint } from './pricing-rules';
 import { gatewayConfig } from './payment-gateway';
 import { paymentPolicy, snapshot, noShowDeadline, hotelInstant, POLICY_VERSION, lateArrivalLimit, isBookablePaymentChannel, checkInRequiredVnd, netRoomNightTotals, arrivalState, isHoldPolicy, guaranteedRoomCharge } from './payment-policy';
 const ACTIVE = ['CONFIRMED', 'CHECKED_IN'] as const;
-const bookingInclude = { paymentOrder: { select: { id: true, provider: true, channel: true, status: true, amountVnd: true, expiresAt: true } }, guest: true, room: { select: { number: true, cleaningStatus: true } }, roomType: { select: { code: true, nameEn: true, nameVi: true } }, payments: true, services: true, review: { select: { id: true } } } as const;
+const bookingInclude = { paymentOrder: { select: { id: true, provider: true, channel: true, status: true, amountVnd: true, expiresAt: true } }, guest: true, room: { select: { number: true, cleaningStatus: true } }, roomType: { select: { code: true, nameEn: true, nameVi: true, imageUrls: true } }, payments: true, services: true, review: { select: { id: true } } } as const;
 
 @Injectable()
 export class BookingService {
@@ -42,19 +42,26 @@ export class BookingService {
     return rows.map((b) => this.safeBooking(b));
   }
 
-  async pagedList(request: PageRequest, status = '', search = '', payment = '') {
+  async pagedList(request: PageRequest, status = '', search = '', payment = '', from = '', to = '', sort = 'newest') {
     if (status && !['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(status)) throw new BadRequestException('Invalid booking status filter.');
     if (payment && !['REFUND_PENDING', 'UNPAID', 'PAID', 'PARTIALLY_PAID'].includes(payment)) throw new BadRequestException('Invalid payment status filter.');
     await this.expirePendingHolds();
+    const start = from ? day(from) : null;
+    const end = to ? day(to) : null;
+    if (start && end && start > end) throw new BadRequestException('Invalid reservation date range.');
+    if (!['newest', 'oldest'].includes(sort)) throw new BadRequestException('Invalid reservation sort.');
+    const direction = sort === 'oldest' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
     // Apply the same net-paid / balance precedence as safeBooking and the Admin status badge.
     // The CTE is parameterized; search uses literal substring semantics rather than LIKE wildcards.
     const base = Prisma.sql`WITH matching AS (
       SELECT b.id, b."createdAt",
         CASE WHEN b.status::text IN ('CANCELLED','NO_SHOW','EXPIRED') THEN b."cancelFeeVnd" ELSE b."totalVnd" END AS due,
         COALESCE((SELECT SUM(CASE WHEN p.kind::text = 'PAYMENT' THEN p."amountVnd" ELSE -p."amountVnd" END) FROM "PaymentTransaction" p WHERE p."bookingId" = b.id), 0) AS paid
-      FROM "Booking" b JOIN "Guest" g ON g.id = b."guestId"
+      FROM "Booking" b JOIN "Guest" g ON g.id = b."guestId" JOIN "PhysicalRoom" r ON r.id = b."roomId"
       WHERE (${status} = '' OR b.status::text = ${status})
-        AND strpos(lower(b.code || ' ' || g.name || ' ' || g.email), lower(${search})) > 0
+        AND strpos(lower(b.code || ' ' || g.name || ' ' || g.email || ' ' || COALESCE(g.phone, '') || ' ' || r.number), lower(${search})) > 0
+        AND (${start}::date IS NULL OR b."checkOut" > ${start}::date)
+        AND (${end}::date IS NULL OR b."checkIn" <= ${end}::date)
     ), filtered AS (
       SELECT id, "createdAt" FROM matching
       WHERE (${payment} = '' OR CASE WHEN due - paid < 0 THEN 'REFUND_PENDING' WHEN paid <= 0 THEN 'UNPAID' WHEN due - paid <= 0 THEN 'PAID' ELSE 'PARTIALLY_PAID' END = ${payment})
@@ -62,7 +69,7 @@ export class BookingService {
     return this.db.$transaction(async tx => paginate(request,
       async () => Number((await tx.$queryRaw<{ total: bigint; }[]>(Prisma.sql`${base} SELECT count(*) AS total FROM filtered`))[0]?.total ?? 0),
       async (skip, take) => {
-        const ids = await tx.$queryRaw<{ id: string; }[]>(Prisma.sql`${base} SELECT id FROM filtered ORDER BY "createdAt" DESC, id DESC LIMIT ${take} OFFSET ${skip}`);
+        const ids = await tx.$queryRaw<{ id: string; }[]>(Prisma.sql`${base} SELECT id FROM filtered ORDER BY "createdAt" ${direction}, id ${direction} LIMIT ${take} OFFSET ${skip}`);
         const records = await tx.booking.findMany({ where: { id: { in: ids.map(row => row.id) } }, include: bookingInclude });
         const byId = new Map(records.map(record => [record.id, record]));
         return ids.flatMap(({ id }) => { const record = byId.get(id); return record ? [this.safeBooking(record)] : []; });
@@ -112,7 +119,6 @@ export class BookingService {
     if (dto.adults > 20) throw new BadRequestException('Invalid party size.');
     const plan = (dto.ratePlan ?? 'FLEXIBLE') as 'FLEXIBLE' | 'NON_REFUNDABLE';
     const config = actorId ? null : gatewayConfig();
-    const guarantee = actorId ? dto.guaranteeMode ?? 'PAY_AT_HOTEL' : 'HOLD';
     if (!actorId && (!config || dto.guaranteeMode !== 'HOLD' || !dto.paymentChoice || !dto.paymentChannel || dto.policyVersion !== POLICY_VERSION || !dto.acceptedLocale || dto.acceptedTerms !== true || dto.acceptedHoldPolicy !== true)) throw new BadRequestException('Online payment and current booking terms are required.');
     if (!actorId && plan === 'NON_REFUNDABLE' && dto.paymentChoice !== 'FULL') throw new BadRequestException('Full payment is required for this rate.');
     if (!actorId && (dto.expectedTotalVnd === undefined || !dto.expectedRateKey)) throw new BadRequestException('A current booking quote is required.');
@@ -122,6 +128,8 @@ export class BookingService {
       if (previous.payloadHash !== fingerprint) throw new ConflictException('Request ID already used for different booking data.');
       return { ...(actorId ? this.safeBooking(previous) : this.customerBooking(previous)), lookupToken: bookingLookupToken(previous.code, dto.clientRequestId), idempotentReplay: true };
     }
+    if (actorId && (dto.expectedTotalVnd === undefined || !dto.expectedRateKey)) throw new BadRequestException('A current booking quote is required.');
+    if (actorId && (dto.guaranteeMode !== 'HOLD' || !dto.paymentChoice || dto.acceptedTerms !== true || dto.acceptedHoldPolicy !== true || !dto.acceptedLocale || dto.paymentChannel || (plan === 'NON_REFUNDABLE' && dto.paymentChoice !== 'FULL'))) throw new BadRequestException('Select a valid initial payment and accept the booking terms.');
     // Existing idempotent requests and historical orders remain valid. Only
     // new online orders must use a currently offered channel.
     if (!actorId && !isBookablePaymentChannel(dto.paymentChannel)) {
@@ -160,9 +168,8 @@ export class BookingService {
         if (dto.expectedRateKey && dto.expectedRateKey !== sha(JSON.stringify([policyFingerprint(quotation.policy), quotation.lines, discountVnd, extras.total, policy.checkInAt, policy.checkOutAt, POLICY_VERSION]))) throw new ConflictException('Rates or rate policy changed. Please refresh your quote.');
         const expiresAt = new Date(Date.now() + HOLD_MINUTES * 60_000);
         if (new Date(policy.checkOutAt) <= expiresAt) throw new BadRequestException('Stay dates have ended.');
-        // Staff walk-ins stay manual; Non-refundable must be guaranteed before confirmation.
-        if (actorId && plan === 'NON_REFUNDABLE' && guarantee !== 'HOLD') throw new BadRequestException('Non-refundable reservations require a paid hold.');
-        if (!actorId && policy.payNowVnd <= 0) throw new BadRequestException('Online payment requires a positive amount.');
+        if (policy.payNowVnd <= 0) throw new BadRequestException('Initial payment requires a positive amount.');
+        if (actorId && (new Date(policy.paymentChoice === 'FULL' ? policy.checkOutAt : noShowDeadline(new Date(policy.checkInAt), new Date(policy.checkOutAt))) <= new Date())) throw new ConflictException('Arrival hold expired. Mark no-show or resolve the payment exception.');
         const account = customerId ? await tx.user.findUnique({ where: { id: customerId } }) : null;
         const associate = Boolean(account && account.email === dto.guestEmail.toLowerCase());
         const guest = associate
@@ -176,9 +183,8 @@ export class BookingService {
           data: {
             code: bookingCode, clientRequestId: dto.clientRequestId, payloadHash: fingerprint, lookupTokenHash: sha(lookupToken), guestId: guest.id, roomTypeId: type.id, roomId: available[0].id,
             customerId, checkIn: dates[0], checkOut: day(dto.checkOut), adults: dto.adults, children: dto.children ?? 0,
-            ratePlan: plan, specialRequests: dto.specialRequests, status: guarantee === 'HOLD' ? 'PENDING' : 'CONFIRMED',
-            holdExpiresAt: guarantee === 'HOLD' ? expiresAt : null,
-            confirmationEmailState: guarantee !== 'HOLD' && transactionEmailsEnabled() ? 'PENDING' : null,
+            ratePlan: plan, specialRequests: dto.specialRequests, status: 'PENDING',
+            holdExpiresAt: expiresAt,
             paymentPolicySnapshot: policy, termsAcceptedAt: new Date(), noShowDeadlineAt: policy.paymentChoice === 'FULL' ? new Date(policy.checkOutAt) : noShowDeadline(new Date(policy.checkInAt), new Date(policy.checkOutAt)),
             ...(config ? { paymentOrder: { create: { provider: config.provider, environment: config.environment, merchant: config.merchant, channel: dto.paymentChannel!, amountVnd: policy.payNowVnd, expiresAt } } } : {}),
             roomTotalVnd: quotation.totalVnd, discountVnd, extraTotalVnd: extras.total, totalVnd,
@@ -189,7 +195,7 @@ export class BookingService {
         });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20_000 });
       if (actorId) await this.audit(actorId, 'CREATE_BOOKING', b.id, { code: b.code });
-      return { ...(actorId ? this.safeBooking(b) : this.customerBooking(b)), lookupToken, bookingPolicy: guarantee === 'PAY_AT_HOTEL' ? 'Confirmed, collect payment at hotel' : `${HOLD_MINUTES}-minute hold; payment required before confirmation` };
+      return { ...(actorId ? this.safeBooking(b) : this.customerBooking(b)), lookupToken, bookingPolicy: `${HOLD_MINUTES}-minute hold; payment required before confirmation` };
     } catch (err) {
       if (isSerializationFailure(err)) throw new ConflictException('Inventory changed concurrently; retry with SAME clientRequestId.');
       if (isUnique(err)) {
@@ -249,7 +255,8 @@ export class BookingService {
       const current = await tx.booking.findUniqueOrThrow({ where: { id: b.id }, include: { payments: true, paymentOrder: true } });
       if (current.paymentOrder) throw new ConflictException('Online bookings must be confirmed by verified payment.');
       const paid = current.payments.reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
-      if (paid < (snapshot(current.paymentPolicySnapshot)?.payNowVnd ?? 0)) throw new ConflictException('Required prepayment has not been received.');
+      const required = snapshot(current.paymentPolicySnapshot)?.payNowVnd;
+      if (!required || !Number.isSafeInteger(required) || required <= 0 || paid < required) throw new ConflictException('Required prepayment has not been received.');
       const result = await tx.booking.updateMany({ where: { id: b.id, status: 'PENDING', holdExpiresAt: { gt: new Date() } }, data: { status: 'CONFIRMED', holdExpiresAt: null, confirmationEmailState: transactionEmailsEnabled() ? 'PENDING' : null } });
       if (!result.count) throw new ConflictException('Pending hold expired or booking not eligible for confirmation.');
       await tx.auditLog.create({ data: { actorId, operation: 'CONFIRM_BOOKING', entity: 'Booking', entityId: b.id } });
@@ -263,35 +270,55 @@ export class BookingService {
     return b;
   }
 
-  async cancel(code: string, dto: CancelBookingDto, actorId?: string, customerId?: string, hotelCaused = false) {
+  private async cancellationFacts(tx: Prisma.TransactionClient, b: Prisma.BookingGetPayload<{}>, lookupToken: string | undefined, actorId?: string, customerId?: string, hotelCaused = false) {
     if (hotelCaused && !actorId) throw new ForbiddenException();
-    return this.db.$transaction(async (tx) => {
+    if (customerId && b.customerId !== customerId && sha(lookupToken ?? '') !== b.lookupTokenHash) throw new ForbiddenException('Booking ownership not verified.');
+    if (!customerId && !actorId && sha(lookupToken ?? '') !== b.lookupTokenHash) throw new ForbiddenException('Private booking lookup token required.');
+    if (!['PENDING', 'CONFIRMED'].includes(b.status)) throw new ConflictException('Booking cannot be cancelled in its current state.');
+    const now = new Date();
+    if (b.status === 'PENDING' && (!b.holdExpiresAt || b.holdExpiresAt <= now)) throw new ConflictException('Pending hold expired or booking not eligible for confirmation.');
+    if (hotelCaused && b.status !== 'CONFIRMED') throw new ConflictException('Booking cannot be cancelled in its current state.');
+    if (await tx.onlineRefundRequest.count({ where: { paymentOrder: { bookingId: b.id }, status: { in: ['PROCESSING', 'REVIEW_REQUIRED'] } } })) throw new ConflictException('Existing refund requires reconciliation.');
+    const payment = snapshot(b.paymentPolicySnapshot);
+    if (!hotelCaused && isHoldPolicy(payment) && now >= new Date(payment!.checkInAt)) throw new ConflictException('Cancellation is closed after scheduled check-in.');
+    const fulfilled = await tx.serviceOrder.aggregate({ where: { bookingId: b.id, status: 'FULFILLED' }, _sum: { totalVnd: true } });
+    const fulfilledVnd = fulfilled._sum.totalVnd ?? 0;
+    const roomObligationVnd = Math.max(0, b.roomTotalVnd - b.discountVnd);
+    const firstNight = snapshot(b.paymentPolicySnapshot)?.firstNightAmountVnd ?? (b.rateSnapshot as { amountVnd: number; }[])[0]?.amountVnd ?? b.roomTotalVnd;
+    const policy = bookedPolicy(b.ratePlan, b.ratePolicySnapshot);
+    const cutoff = new Date(snapshot(b.paymentPolicySnapshot)?.cancellationDeadlineAt ?? b.checkIn.valueOf() + (14 - 7 - (policy.freeCancellationHours ?? 0)) * 3600_000);
+    const roomFee = b.status === 'PENDING' ? 0 : policy.freeCancellationHours !== null && now <= cutoff ? 0 : feeAmount(policy.lateFee, firstNight, roomObligationVnd);
+    const fee = hotelCaused ? 0 : b.status === 'CONFIRMED' && b.ratePlan === 'NON_REFUNDABLE' && snapshot(b.paymentPolicySnapshot) && !isHoldPolicy(payment) ? b.totalVnd : roomFee + fulfilledVnd;
+    const paid = await tx.paymentTransaction.aggregate({ where: { bookingId: b.id, kind: 'PAYMENT' }, _sum: { amountVnd: true } });
+    const refunds = await tx.paymentTransaction.aggregate({ where: { bookingId: b.id, kind: 'REFUND' }, _sum: { amountVnd: true } });
+    const netPaid = (paid._sum.amountVnd ?? 0) - (refunds._sum.amountVnd ?? 0);
+    const quote = { totalVnd: b.totalVnd, paidVnd: netPaid, fulfilledVnd, cancellationFeeVnd: fee, refundDueVnd: Math.max(0, netPaid - fee), outstandingVnd: Math.max(0, fee - netPaid), hotelCaused, quoteKey: sha(JSON.stringify([b.id, b.updatedAt, b.status, hotelCaused, fee, fulfilledVnd, netPaid, b.totalVnd])) };
+    return quote;
+  }
+
+  async cancelQuote(code: string, lookupToken?: string, actorId?: string, customerId?: string, hotelCaused = false) {
+    return this.db.$transaction(async tx => {
+      const b = await tx.booking.findUnique({ where: { code } });
+      if (!b) throw new NotFoundException('Booking not found.');
+      return this.cancellationFacts(tx, b, lookupToken, actorId, customerId, hotelCaused);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  async cancel(code: string, dto: CancelBookingDto, actorId?: string, customerId?: string, hotelCaused = false) {
+    return this.db.$transaction(async tx => {
       let b = await tx.booking.findUnique({ where: { code } });
       if (!b) throw new NotFoundException('Booking not found.');
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${b.id}`}))`;
       b = await tx.booking.findUniqueOrThrow({ where: { id: b.id } });
-      if (customerId && b.customerId !== customerId && sha(dto.lookupToken ?? '') !== b.lookupTokenHash) throw new ForbiddenException('Booking ownership not verified.');
-      if (!customerId && !actorId && sha(dto.lookupToken ?? '') !== b.lookupTokenHash) throw new ForbiddenException('Private booking lookup token required.');
-      if (!['PENDING', 'CONFIRMED'].includes(b.status)) throw new ConflictException('Booking cannot be cancelled in its current state.');
-      const payment = snapshot(b.paymentPolicySnapshot);
-      if (!hotelCaused && isHoldPolicy(payment) && new Date() >= new Date(payment!.checkInAt)) throw new ConflictException('Cancellation is closed after scheduled check-in.');
-      const fulfilled = await tx.serviceOrder.aggregate({ where: { bookingId: b.id, status: 'FULFILLED' }, _sum: { totalVnd: true } });
-      const fulfilledVnd = fulfilled._sum.totalVnd ?? 0;
-      const roomObligationVnd = Math.max(0, b.roomTotalVnd - b.discountVnd);
-      const firstNight = snapshot(b.paymentPolicySnapshot)?.firstNightAmountVnd ?? (b.rateSnapshot as { amountVnd: number; }[])[0]?.amountVnd ?? b.roomTotalVnd;
-      const policy = bookedPolicy(b.ratePlan, b.ratePolicySnapshot);
-      const cutoff = new Date(snapshot(b.paymentPolicySnapshot)?.cancellationDeadlineAt ?? b.checkIn.valueOf() + (14 - 7 - (policy.freeCancellationHours ?? 0)) * 3600_000);
-      const roomFee = b.status === 'PENDING' ? 0 : policy.freeCancellationHours !== null && new Date() <= cutoff ? 0 : feeAmount(policy.lateFee, firstNight, roomObligationVnd);
-      const fee = hotelCaused ? 0 : b.status === 'CONFIRMED' && b.ratePlan === 'NON_REFUNDABLE' && snapshot(b.paymentPolicySnapshot) && !isHoldPolicy(payment) ? b.totalVnd : roomFee + fulfilledVnd;
+      const quote = await this.cancellationFacts(tx, b, dto.lookupToken, actorId, customerId, hotelCaused);
+      if (dto.expectedQuoteKey && dto.expectedQuoteKey !== quote.quoteKey) throw new ConflictException('Cancellation quote changed. Please review a new quote.');
+      const fee = quote.cancellationFeeVnd;
       if (b.status === 'PENDING') await this.releasePending(tx, b.id, b.promoCode, 'CANCELLED');
       await tx.serviceOrder.updateMany({ where: { bookingId: b.id, status: 'REQUESTED' }, data: { status: 'CANCELLED' } });
       const result = await tx.booking.updateMany({ where: { id: b.id, status: b.status }, data: { status: 'CANCELLED', cancelFeeVnd: fee } });
       if (!result.count) throw new ConflictException('Booking status has changed.');
       await tx.auditLog.create({ data: { actorId: actorId ?? customerId ?? null, operation: hotelCaused ? 'HOTEL_CANCEL_BOOKING' : 'CANCEL_BOOKING', entity: 'Booking', entityId: b.id, detail: { reason: dto.reason, feeVnd: fee } } });
-      const paid = await tx.paymentTransaction.aggregate({ where: { bookingId: b.id, kind: 'PAYMENT' }, _sum: { amountVnd: true } });
-      const refunds = await tx.paymentTransaction.aggregate({ where: { bookingId: b.id, kind: 'REFUND' }, _sum: { amountVnd: true } });
-      const netPaid = (paid._sum.amountVnd ?? 0) - (refunds._sum.amountVnd ?? 0);
-      return { code, status: 'CANCELLED', cancellationFeeVnd: fee, refundDueVnd: Math.max(0, netPaid - fee), message: 'Cancellation recorded; eligible refunds require manager approval.' };
+      return { code, status: 'CANCELLED', cancellationFeeVnd: fee, refundDueVnd: quote.refundDueVnd, message: 'Cancellation recorded; eligible refunds require manager approval.' };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
@@ -497,6 +524,7 @@ export class BookingService {
   private async calculateExtension(tx: Prisma.TransactionClient, bookingId: string, newCheckOut: string) {
     const current = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, include: { payments: true } });
     if (current.status !== 'CHECKED_IN') throw new ConflictException('Booking cannot be extended.');
+    if (await tx.onlineRefundRequest.count({ where: { paymentOrder: { bookingId: current.id }, status: { in: ['PROCESSING', 'REVIEW_REQUIRED'] } } })) throw new ConflictException('Existing refund requires reconciliation.');
     const payment = snapshot(current.paymentPolicySnapshot);
     const oldCheckOut = current.checkOut.toISOString().slice(0, 10);
     if (newCheckOut <= oldCheckOut) throw new BadRequestException('Extension date must be later.');
@@ -504,7 +532,20 @@ export class BookingService {
     nights(current.checkIn.toISOString().slice(0, 10), newCheckOut, true);
     const extraDates = nights(oldCheckOut, newCheckOut, true);
     const rooms = await this.hotel.freeRooms(tx, current.roomTypeId, current.checkOut, day(newCheckOut), current.id);
-    if (!rooms.some(room => room.id === current.roomId)) throw new ConflictException('Assigned room is unavailable for extension.');
+    if (!rooms.some(room => room.id === current.roomId)) {
+      const free = this.hotel.freeRoomWhere(current.roomTypeId, current.checkOut, day(newCheckOut), current.id);
+      const room = await tx.physicalRoom.findUnique({ where: { id: current.roomId }, select: { number: true, sellable: true, roomTypeId: true, bookings: { where: free.bookings!.none!, select: { checkIn: true, checkOut: true, status: true } }, blocks: { where: free.blocks!.none!, select: { startDate: true, endDate: true } } } });
+      const blocked = extraDates.map(night => {
+        const end = new Date(night.valueOf() + 86_400_000);
+        const reasons: string[] = [];
+        if (!room || !room.sellable || room.roomTypeId !== current.roomTypeId) reasons.push('NOT_SELLABLE');
+        if (room?.blocks.some(b => b.startDate < end && b.endDate > night)) reasons.push('MAINTENANCE');
+        if (room?.bookings.some(b => (b.checkIn < end && b.checkOut > night) || (b.status === 'CHECKED_IN' && b.checkOut <= day(hotelToday())))) reasons.push('BOOKING');
+        return { date: night.toISOString().slice(0, 10), reasons };
+      }).filter(night => night.reasons.length);
+      const first = blocked[0]?.date ?? null;
+      throw new ConflictException({ message: 'Assigned room is unavailable for extension.', code: 'EXTENSION_ROOM_CONFLICT', details: { roomNumber: room?.number ?? null, conflictNights: blocked, latestCheckOut: first && first > oldCheckOut && first > hotelToday() ? first : null } });
+    }
     const extra = await this.hotel.quote(tx, current.roomTypeId, extraDates, current.ratePlan, bookedPolicy(current.ratePlan, current.ratePolicySnapshot));
     const totalVnd = current.totalVnd + extra.totalVnd;
     const roomTotalVnd = current.roomTotalVnd + extra.totalVnd;
@@ -532,7 +573,6 @@ export class BookingService {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${b.roomTypeId}))`;
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`folio-${b.id}`}))`;
       const { current, payment, rateLines, roomTotalVnd, quote } = await this.calculateExtension(tx, b.id, dto.checkOut);
-      if (await tx.onlineRefundRequest.count({ where: { paymentOrder: { bookingId: current.id }, status: { in: ['PROCESSING', 'REVIEW_REQUIRED'] } } })) throw new ConflictException('Existing refund requires reconciliation.');
       if (current.roomTypeId !== b.roomTypeId || quote.quoteKey !== dto.expectedQuoteKey) throw new ConflictException('Extension quote changed. Please review a new quote.');
       // Preserve the original discount allocation; new nights are charged at their quoted rates.
       const oldCumulative = payment?.roomNightCumulativeVnd?.length === rateLines.length

@@ -38,7 +38,8 @@ export class FinanceService {
     const restrictArrival = b.status === 'CONFIRMED' && arrival.modern;
     return {
       arrivalPaymentLocked: restrictArrival && (arrival.expired || !arrival.paymentReviewRequired),
-      initialPaymentShortfallVnd: restrictArrival && !arrival.expired ? Math.max(0, arrival.requiredVnd - totals.netReceived) : 0,
+      manualHoldInitialPaymentValid: b.status !== 'PENDING' || (Number.isSafeInteger(snapshot(b.paymentPolicySnapshot)?.payNowVnd) && (snapshot(b.paymentPolicySnapshot)?.payNowVnd ?? 0) > 0),
+      initialPaymentShortfallVnd: b.status === 'PENDING' ? Math.max(0, (snapshot(b.paymentPolicySnapshot)?.payNowVnd ?? 0) - totals.netReceived) : restrictArrival && !arrival.expired ? Math.max(0, arrival.requiredVnd - totals.netReceived) : 0,
       arrivalMutationLocked: restrictArrival && arrival.expired,
       code, bookingStatus: b.status, dueVnd, roomTotalVnd: b.roomTotalVnd, discountVnd: b.discountVnd,
       extraTotalVnd: b.extraTotalVnd, cancellationFeeVnd: b.cancelFeeVnd, ...totals, balanceVnd, paymentStatus,
@@ -108,6 +109,11 @@ export class FinanceService {
       if (current.status === 'EXPIRED' || (current.status === 'PENDING' && current.holdExpiresAt && current.holdExpiresAt <= new Date()))
         throw new ConflictException('Cannot receive payment for expired hold.');
       const due = ['CANCELLED', 'NO_SHOW'].includes(current.status) ? current.cancelFeeVnd : current.totalVnd;
+      const pending = current.status === 'PENDING';
+      const required = snapshot(current.paymentPolicySnapshot)?.payNowVnd;
+      if (pending && (!current.holdExpiresAt || current.holdExpiresAt <= new Date())) throw new ConflictException('Cannot receive payment for expired hold.');
+      if (pending && (!required || !Number.isSafeInteger(required) || required <= 0)) throw new ConflictException('Initial payment terms require review.');
+      if (pending && dto.amountVnd > required! - totals.netReceived) throw new ConflictException('Payment exceeds the required initial payment.');
       if (dto.amountVnd > due - totals.netReceived)
         throw new ConflictException('Payment exceeds outstanding folio balance.');
       await tx.paymentTransaction.create({
@@ -118,6 +124,11 @@ export class FinanceService {
         }
       });
       await tx.auditLog.create({ data: { actorId, operation: 'RECORD_MANUAL_PAYMENT', entity: 'Booking', entityId: b.id, detail: { amountVnd: dto.amountVnd, method: dto.method } } });
+      if (pending && totals.netReceived + dto.amountVnd >= required!) {
+        const confirmed = await tx.booking.updateMany({ where: { id: b.id, status: 'PENDING', holdExpiresAt: { gt: new Date() } }, data: { status: 'CONFIRMED', holdExpiresAt: null, confirmationEmailState: transactionEmailsEnabled() ? 'PENDING' : null } });
+        if (!confirmed.count) throw new ConflictException('Cannot receive payment for expired hold.');
+        await tx.auditLog.create({ data: { actorId, operation: 'CONFIRM_BOOKING', entity: 'Booking', entityId: b.id, detail: { source: 'MANUAL_PAYMENT' } } });
+      }
       return { code, recorded: true };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).then(() => this.folio(code));
   }
@@ -286,14 +297,14 @@ export class FinanceService {
   async guests(page?: PageRequest, search = '') {
     const include = { bookings: { select: { code: true, status: true, totalVnd: true } } } as const;
     const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
-    const mapGuest = (g: Prisma.GuestGetPayload<{ include: typeof include }>) => ({ ...g, stays: g.bookings.filter(b => b.status === 'CHECKED_OUT').length });
+    const mapGuest = (g: Prisma.GuestGetPayload<{ include: typeof include; }>) => ({ ...g, stays: g.bookings.filter(b => b.status === 'CHECKED_OUT').length });
     if (!page) return (await this.db.guest.findMany({ include, orderBy })).map(mapGuest);
     if (!search) return paginate(page, () => this.db.guest.count(), async (skip, take) => (await this.db.guest.findMany({ include, orderBy, skip, take })).map(mapGuest));
     const where = Prisma.sql`WHERE strpos(lower(name || ' ' || email), lower(${search})) > 0`;
     return this.db.$transaction(async tx => paginate(page,
-      async () => Number((await tx.$queryRaw<{ total: bigint }[]>(Prisma.sql`SELECT count(*) AS total FROM "Guest" ${where}`))[0]?.total ?? 0),
+      async () => Number((await tx.$queryRaw<{ total: bigint; }[]>(Prisma.sql`SELECT count(*) AS total FROM "Guest" ${where}`))[0]?.total ?? 0),
       async (skip, take) => {
-        const ids = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM "Guest" ${where} ORDER BY "createdAt" DESC, id DESC LIMIT ${take} OFFSET ${skip}`);
+        const ids = await tx.$queryRaw<{ id: string; }[]>(Prisma.sql`SELECT id FROM "Guest" ${where} ORDER BY "createdAt" DESC, id DESC LIMIT ${take} OFFSET ${skip}`);
         const guests = await tx.guest.findMany({ where: { id: { in: ids.map(row => row.id) } }, include });
         const byId = new Map(guests.map(guest => [guest.id, guest]));
         return ids.flatMap(({ id }) => { const guest = byId.get(id); return guest ? [mapGuest(guest)] : []; });

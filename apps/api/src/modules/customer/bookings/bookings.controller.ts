@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { BookingService } from '../../../core/booking.service';
-import { CancelBookingDto, BookingQuoteDto, CustomerBookingDto, LookupBookingDto, ReviewDto } from '../../../core/contracts';
+import { CancelBookingDto, CancellationQuoteDto, BookingQuoteDto, CustomerBookingDto, LookupBookingDto, ReviewDto } from '../../../core/contracts';
 import { FinanceService } from '../../../core/finance.service';
 import { SessionUser } from '../../../common/auth/auth.guard';
 
@@ -17,6 +17,7 @@ export class CustomerBookingsController {
   lookupPrivate(@Body() dto: LookupBookingDto) { return this.bookings.lookup(dto.code, dto.lookupToken); }
   @Get('lookup') @ApiOperation({ summary: '[DB] Look up a reservation using private token' })
   lookup(@Query() dto: LookupBookingDto) { return this.bookings.lookup(dto.code, dto.lookupToken); }
+  @Post(':code/cancel/quote') cancelQuote(@Param('code') code: string, @Body() dto: CancellationQuoteDto, @Req() req: { user?: SessionUser; }) { return this.bookings.cancelQuote(code, dto.lookupToken, undefined, req.user?.role === 'CUSTOMER' ? req.user.id : undefined); }
   @Post(':code/cancel') @ApiOperation({ summary: '[DB] Cancel booking with private lookup token; calculate cancellation fee' })
   cancel(@Param('code') code: string, @Body() dto: CancelBookingDto, @Req() req: { user?: SessionUser; }) { return this.bookings.cancel(code, dto, undefined, req.user?.role === 'CUSTOMER' ? req.user.id : undefined); }
   @Post(':code/review') @ApiOperation({ summary: '[DB] Review a completed stay (private lookup token required)' })

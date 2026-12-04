@@ -1,3 +1,5 @@
+import { ApiError } from '../lib/api-client';
+import { translateApiMessage } from '../lib/api-messages';
 import { useBookingStale, usePeerList } from '../lib/realtime';
 import { useRef, useState } from 'react';
 import { Badge, Button, Icon, Modal, TextInput } from '../components/ui';
@@ -13,7 +15,7 @@ type ExtensionQuote = {
   currentCheckOut: string;
   newCheckOut: string;
   additionalNights: number;
-  rateLines: { date: string; amountVnd: number; source?: string }[];
+  rateLines: { date: string; amountVnd: number; source?: string; }[];
   additionalVnd: number;
   currentTotalVnd: number;
   newTotalVnd: number;
@@ -38,7 +40,7 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
   const [quoteRevision, setQuoteRevision] = useState(-1);
   const [quote, setQuote] = useState<ExtensionQuote | null>(null);
   const [busy, setBusy] = useState<'quote' | 'confirm' | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<ApiError | null>(null);
   const lock = useRef(false);
   const base = `/admin/front-desk/reservations/${pathId(booking.code)}`;
   const valid = validPickerValue(newDate, false) && newDate >= minimum && newDate <= maximum;
@@ -48,13 +50,13 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
     setBusy('quote');
     setQuote(null);
     setAgreed(false);
-    setFailed(false);
+    setFailed(null);
     try {
       const result = await api<ExtensionQuote>(`${base}/extend/quote`, { method: 'POST', body: { checkOut: newDate }, silentSuccess: true });
       setQuote(result);
       setQuoteRevision(liveRevision);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed(error instanceof ApiError ? error : new ApiError(0, ['Unable to connect. Please try again.']));
     } finally {
       lock.current = false;
       setBusy(null);
@@ -64,14 +66,14 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
     if (!agreed || !quote || quoteRevision !== liveRevision || quote.newCheckOut !== newDate || !valid || lock.current) return;
     lock.current = true;
     setBusy('confirm');
-    setFailed(false);
+    setFailed(null);
     try {
       await api(`${base}/extend`, { method: 'POST', body: { checkOut: newDate, expectedQuoteKey: quote.quoteKey, guestAgreed: agreed } });
       onDone();
-    } catch {
+    } catch (error) {
       // Price, booking, payments or availability may have changed. Never confirm an old quote again.
       setQuote(null);
-      setFailed(true);
+      setFailed(error instanceof ApiError ? error : new ApiError(0, ['Unable to connect. Please try again.']));
     } finally {
       lock.current = false;
       setBusy(null);
@@ -88,11 +90,11 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
       <p>{t(L('Rate plan', 'Gói giá'))}: {t(booking.ratePlan === 'NON_REFUNDABLE' ? L('Non-refundable', 'Không hoàn tiền') : L('Flexible', 'Linh hoạt'))}</p>
       <div className="fd-extension-dates">
         <TextInput label={t(L('Current check-out', 'Ngày trả phòng hiện tại'))} type="text" value={displayDate(currentDate)} readOnly />
-        {minimum <= maximum && <TextInput label={t(L('New check-out', 'Ngày trả phòng mới'))} type="date" value={newDate} min={minimum} max={maximum} disabled={Boolean(busy)} onChange={event => { setNewDate(event.target.value); setQuote(null); setAgreed(false); setFailed(false); }} />}
+        {minimum <= maximum && <TextInput label={t(L('New check-out', 'Ngày trả phòng mới'))} type="date" value={newDate} min={minimum} max={maximum} disabled={Boolean(busy)} onChange={event => { setNewDate(event.target.value); setQuote(null); setAgreed(false); setFailed(null); }} />}
       </div>
       {minimum > maximum ? <p role="alert" className="fd-warning">{t(L('No extension is available within the 30-night stay limit.', 'Không thể gia hạn trong giới hạn 30 đêm lưu trú.'))}</p> : <div className="fd-quote-tools"><p>{t(L('Check room availability and review the additional nightly rates before confirming.', 'Kiểm tra phòng trống và xem giá từng đêm bổ sung trước khi xác nhận.'))}</p><Button icon="search" variant="secondary" disabled={!valid || Boolean(busy)} onClick={() => void preview()}>{t(busy === 'quote' ? L('Checking…', 'Đang kiểm tra…') : L('Get quote', 'Xem báo giá'))}</Button></div>}
       {busy === 'quote' && <div className="fd-quote-skeleton" role="status" aria-busy="true"><Skeleton width="65%" /><Skeleton /><Skeleton width="80%" /><Skeleton className="skeleton-value" /></div>}
-      {failed && <p role="alert" className="fd-warning">{t(L('Unable to use the previous quote. Check the error and request a new quote before confirming.', 'Không thể sử dụng báo giá trước đó. Kiểm tra thông báo lỗi và lấy báo giá mới trước khi xác nhận.'))}</p>}
+      {failed && <ExtensionError error={failed} roomNumber={str(obj(booking.room).number)} />}
       {quote && quoteRevision !== liveRevision && <p className="live-change-warning" role="alert">{t(L('Reservation or room availability changed. Request a fresh quote.', 'Đặt phòng hoặc tình trạng phòng đã thay đổi. Vui lòng lấy báo giá mới.'))}</p>}
       {quote && quoteRevision === liveRevision && <div className="fd-quote" aria-live="polite">
         <Badge tone="success">{t(L('Room available at quote time', 'Phòng còn trống tại thời điểm báo giá'))}</Badge>
@@ -112,4 +114,21 @@ export function ExtendStayDialog({ booking, onClose, onDone }: {
       </div>}
     </div>
   </Modal>;
+}
+
+function ExtensionError({ error, roomNumber }: { error: ApiError; roomNumber: string; }) {
+  const { t, language } = useLocale();
+  const details = obj(error.details);
+  const conflict = error.code === 'EXTENSION_ROOM_CONFLICT';
+  const nights = Array.isArray(details.conflictNights) ? details.conflictNights.map(obj) : [];
+  const reasonLabel = (reason: unknown) => t(reason === 'BOOKING' ? L('Overlapping reservation', 'Trùng lịch đặt phòng') : reason === 'MAINTENANCE' ? L('Maintenance', 'Bảo trì') : L('Room unavailable', 'Phòng ngừng mở bán hoặc không khả dụng'));
+  return <section className="reservation-conflict" role="alert">
+    <h3><Icon name={conflict ? 'calendar' : 'info'} />{t(conflict ? L('Extension availability conflict', 'Xung đột lịch gia hạn') : L('Unable to extend stay', 'Không thể gia hạn lưu trú'))}</h3>
+    <p>{conflict ? t(L(`Room ${str(details.roomNumber) || roomNumber} is not available for the requested extension.`, `Phòng ${str(details.roomNumber) || roomNumber} không khả dụng trong thời gian gia hạn đã chọn.`)) : error.messages.map(message => translateApiMessage(message, language, x => x)).join(' · ')}</p>
+    {conflict && <>
+      {nights.length > 0 && <div className="reservation-conflict-nights"><strong>{t(L('Conflicting nights', 'Các đêm xung đột'))}</strong>{nights.map(night => <div key={str(night.date)}><span>{displayDate(night.date)}</span><span>{Array.isArray(night.reasons) ? night.reasons.map(reasonLabel).join(' · ') : '—'}</span></div>)}</div>}
+      <div className="reservation-conflict-limit"><span>{t(L('Latest available check-out', 'Ngày trả phòng muộn nhất khả dụng'))}</span><strong>{details.latestCheckOut ? displayDate(details.latestCheckOut) : t(L('No additional stay available', 'Không thể gia hạn thêm'))}</strong></div>
+      <p>{t(L('Choose a different check-out date and request a new quote.', 'Vui lòng điều chỉnh ngày trả phòng và lấy báo giá mới.'))}</p>
+    </>}
+  </section>;
 }

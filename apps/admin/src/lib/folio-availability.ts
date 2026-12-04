@@ -22,10 +22,14 @@ export function folioAvailability(folio: FolioFields, refreshing = false, refres
       ? L('Arrival hold expired. Review this booking in Front Desk.', 'Đã hết hạn giữ phòng. Kiểm tra đặt phòng tại Lễ tân.')
       : status === 'PENDING' && folio.paymentOrder
         ? L('An online payment must be verified first.', 'Cần xác minh thanh toán trực tuyến trước.')
-        : balance <= 0
-          ? balance < 0 ? L('There is an amount to refund, not collect.', 'Có khoản cần hoàn, không còn khoản cần thu.') : L('No outstanding balance.', 'Không còn số dư cần thu.')
-          : folio.arrivalPaymentLocked === true
-            ? L('Remaining balance is due at check-out.', 'Số dư được thu khi trả phòng.')
-            : undefined);
+        : status === 'PENDING' && folio.manualHoldInitialPaymentValid === false
+          ? L('Initial payment terms require review.', 'Cần kiểm tra điều khoản thanh toán ban đầu.')
+          : status === 'PENDING' && typeof folio.initialPaymentShortfallVnd === 'number' && folio.initialPaymentShortfallVnd <= 0
+            ? L('Initial payment already received. Review the legacy hold.', 'Đã nhận khoản thanh toán ban đầu. Cần kiểm tra giữ chỗ cũ.')
+            : balance <= 0
+              ? balance < 0 ? L('There is an amount to refund, not collect.', 'Có khoản cần hoàn, không còn khoản cần thu.') : L('No outstanding balance.', 'Không còn số dư cần thu.')
+              : folio.arrivalPaymentLocked === true
+                ? L('Remaining balance is due at check-out.', 'Số dư được thu khi trả phòng.')
+                : undefined);
   return { payment, mutation, refund: fresh, balance };
 }

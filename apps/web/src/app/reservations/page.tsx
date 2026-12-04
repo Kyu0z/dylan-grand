@@ -11,8 +11,9 @@ import { apiRequest } from '@/lib/api-client';
 import { getCustomerToken } from '@/lib/customer-auth';
 import { bookingStatus, getGuestAccess, saveGuestAccess, type BookingRecord, type BookingAccess } from '@/lib/live-data';
 import { money, prettyDate } from '@/lib/data';
-type BookingPage = { items: BookingRecord[]; nextCursor: string | null };
-type Feed = { token?: string; keys: BookingAccess[]; cursor: string | null; ownDone: boolean; guestIndex: number };
+type CancellationQuote = { quoteKey: string; totalVnd: number; paidVnd: number; fulfilledVnd: number; cancellationFeeVnd: number; refundDueVnd: number; outstandingVnd: number; };
+type BookingPage = { items: BookingRecord[]; nextCursor: string | null; };
+type Feed = { token?: string; keys: BookingAccess[]; cursor: string | null; ownDone: boolean; guestIndex: number; };
 
 export default function ReservationsPage() {
   const { locale } = useI18n();
@@ -23,6 +24,9 @@ export default function ReservationsPage() {
   const [lookup, setLookup] = useState({ code: '', lookupToken: '' });
   const [selected, setSelected] = useState<BookingRecord | null>(null);
   const [dialog, setDialog] = useState<'cancel' | 'review' | null>(null);
+  const [cancelQuote, setCancelQuote] = useState<CancellationQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteVersion, setQuoteVersion] = useState(0);
   const [reason, setReason] = useState('');
   const [stars, setStars] = useState(5);
   const [busy, setBusy] = useState(false);
@@ -44,6 +48,15 @@ export default function ReservationsPage() {
   const [clock, setClock] = useState(Date.now);
   useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   const cancelClosed = Boolean(selected && (selected.canCancel === false || (selected.holdPolicy && selected.paymentPolicy && clock >= Date.parse(selected.paymentPolicy.checkInAt))));
+  useEffect(() => {
+    setCancelQuote(null);
+    if (dialog !== 'cancel' || !selectedCode || cancelClosed) { setQuoteLoading(false); return; }
+    let active = true;
+    setQuoteLoading(true);
+    const lookupToken = getGuestAccess().find(item => item.code === selectedCode)?.lookupToken;
+    apiRequest<CancellationQuote>(`/bookings/${encodeURIComponent(selectedCode)}/cancel/quote`, { method: 'POST', token, body: lookupToken ? { lookupToken } : {}, notifications: 'errors' }).then(result => { if (active) setCancelQuote(result.data); }).catch(() => { /* shared toast */ }).finally(() => { if (active) setQuoteLoading(false); });
+    return () => { active = false; };
+  }, [dialog, selectedCode, cancelClosed, token, quoteVersion]);
   const closeDetails = () => {
     if (lock.current) return;
     setSelected(null);
@@ -218,12 +231,12 @@ export default function ReservationsPage() {
   };
   const mutate = (e: FormEvent) => {
     e.preventDefault();
-    if (!selected || !dialog || (dialog === 'cancel' && cancelClosed))
+    if (!selected || !dialog || (dialog === 'cancel' && (cancelClosed || !cancelQuote || quoteLoading)))
       return;
     void run(async () => {
       const lookupToken = access.find(a => a.code === selected.code)?.lookupToken;
-      const body = { ...(dialog === 'cancel' ? { reason: reason.trim() } : { stars, comment: reason.trim() }), ...(lookupToken ? { lookupToken } : {}) };
-      await apiRequest(`/bookings/${encodeURIComponent(selected.code)}/${dialog}`, { method: 'POST', body, token });
+      const body = { ...(dialog === 'cancel' ? { reason: reason.trim(), expectedQuoteKey: cancelQuote?.quoteKey } : { stars, comment: reason.trim() }), ...(lookupToken ? { lookupToken } : {}) };
+      try { await apiRequest(`/bookings/${encodeURIComponent(selected.code)}/${dialog}`, { method: 'POST', body, token }); } catch (error) { if (dialog === 'cancel') { setCancelQuote(null); setQuoteVersion(n => n + 1); } throw error; }
       setDialog(null);
       setSelected(null);
       setReason('');
@@ -342,6 +355,7 @@ export default function ReservationsPage() {
                   {['PENDING', 'CONFIRMED'].includes(selected.status) && <button className="btn-outline disabled:opacity-50 disabled:cursor-not-allowed" disabled={cancelClosed} onClick={() => {
                     if (cancelClosed) return;
                     setReason('');
+                    setCancelQuote(null);
                     setDialog('cancel');
                   }}>
                     {tr('Cancel reservation', 'Hủy đặt phòng')}
@@ -357,7 +371,14 @@ export default function ReservationsPage() {
                 {dialog && <form className="mt-6 grid gap-4" onSubmit={mutate}>
                   {dialog === 'cancel' ? <p className="body-copy">
                     {tr('The server confirms the final cancellation charge. Refunds require staff approval.', 'Máy chủ xác nhận phí hủy cuối cùng. Hoàn tiền cần nhân viên có thẩm quyền duyệt.')}
-                    {selected.paymentPolicy && <span className="block mt-2">{tr('Estimated refund', 'Hoàn tiền dự kiến')}: {money(Math.max(0, selected.paidVnd - (selected.status === 'PENDING' ? 0 : selected.ratePlan === 'NON_REFUNDABLE' ? (selected.holdPolicy ? Math.max(0, selected.roomTotalVnd - selected.discountVnd) : selected.totalVnd) : selected.paymentPolicy.cancellationDeadlineAt && Date.now() <= Date.parse(selected.paymentPolicy.cancellationDeadlineAt) ? 0 : selected.paymentPolicy.firstNightAmountVnd)))} · {tr('Excludes fulfilled services.', 'Chưa tính dịch vụ đã cung cấp.')}</span>}
+                    {quoteLoading ? <span className="block mt-2" role="status">{tr('Checking cancellation terms…', 'Đang kiểm tra điều kiện hủy…')}</span> : cancelQuote ? <span className="block mt-2">
+                      <span className="block">{tr('Net received', 'Đã thu ròng')}: {money(cancelQuote.paidVnd)}</span>
+                      <span className="block">{tr('Fulfilled services', 'Dịch vụ đã cung cấp')}: {money(cancelQuote.fulfilledVnd)}</span>
+                      <span className="block">{tr('Cancellation fee', 'Phí hủy')}: {money(cancelQuote.cancellationFeeVnd)}</span>
+                      <span className="block">{tr('Refund due', 'Khoản cần hoàn')}: {money(cancelQuote.refundDueVnd)}</span>
+                      {cancelQuote.outstandingVnd > 0 && <span className="block">{tr('Outstanding after cancellation', 'Còn phải thu sau hủy')}: {money(cancelQuote.outstandingVnd)}</span>}
+                    </span> : !cancelClosed && <button type="button" className="btn-outline mt-2" onClick={() => setQuoteVersion(n => n + 1)}>{tr('Retry quote', 'Lấy lại báo giá')}</button>}
+
                   </p> : <label>
                     <span className="field-label">
                       {tr('Rating (1–5)', 'Đánh giá (1–5)')}
@@ -390,7 +411,7 @@ export default function ReservationsPage() {
                   </label>
                   <button
                     type="submit"
-                    disabled={busy || (dialog === 'cancel' && cancelClosed)}
+                    disabled={busy || (dialog === 'cancel' && (cancelClosed || !cancelQuote || quoteLoading))}
                     className="btn-primary"
                   >
                     {busy ? tr('Processing…', 'Đang xử lý…') : tr('Confirm', 'Xác nhận')}

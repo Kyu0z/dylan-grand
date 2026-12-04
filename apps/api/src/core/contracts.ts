@@ -339,7 +339,7 @@ export class CustomerBookingDto extends SearchDatesDto {
   @IsOptional()
   @IsIn(['FLEXIBLE', 'NON_REFUNDABLE'])
   ratePlan?: string;
-  @ApiPropertyOptional({ enum: ['PAY_AT_HOTEL', 'HOLD'], default: 'PAY_AT_HOTEL' })
+  @ApiPropertyOptional({ enum: ['PAY_AT_HOTEL', 'HOLD'], default: 'HOLD' })
   @IsOptional()
   @IsIn(['PAY_AT_HOTEL', 'HOLD'])
   guaranteeMode?: string;
@@ -375,7 +375,17 @@ export class LookupBookingDto {
   @MinLength(32)
   lookupToken!: string;
 }
+export class CancellationQuoteDto {
+  @ApiPropertyOptional({ description: 'Private booking lookup token for guest access' })
+  @IsOptional()
+  @IsString()
+  lookupToken?: string;
+}
 export class CancelBookingDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  expectedQuoteKey?: string;
   @ApiProperty({ example: 'Changed travel plans' })
   @IsString()
   @MinLength(3)

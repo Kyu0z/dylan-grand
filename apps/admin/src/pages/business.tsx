@@ -1,3 +1,4 @@
+import { ReservationWorkspace } from './reservation-workspace';
 import { folioAvailability } from '../lib/folio-availability';
 import { FolioAction, FolioSection } from './payment-folio';
 import { useBookingPresence, useRealtime } from '../lib/realtime';
@@ -340,101 +341,7 @@ function Pricing() {
     </Modal>}
   </Frame>;
 }
-const bookingCols = [
-  col('code', 'Reference', 'Mã đặt phòng'),
-  col('guest', 'Guest', 'Khách', r => str(obj(r.guest).name)),
-  col('roomType', 'Room type', 'Hạng phòng', r => str(obj(r.roomType).nameEn) || str(obj(r.roomType).code)),
-  col('room', 'Room', 'Phòng', r => str(obj(r.room).number)),
-  dateCol('checkIn', 'Check-in', 'Nhận phòng'),
-  dateCol('checkOut', 'Check-out', 'Trả phòng'),
-  statusCol('status', 'Status', 'Trạng thái'),
-  cashCol('totalVnd', 'Total', 'Tổng tiền'),
-  col('payment', 'Payment', 'Thanh toán', r => <StatusValue value={num(r.balanceVnd) < 0 ? 'REFUND_PENDING' : num(r.paidVnd) <= 0 ? 'UNPAID' : num(r.balanceVnd) <= 0 ? 'PAID' : 'PARTIALLY_PAID'} />),
-  cashCol('paidVnd', 'Paid', 'Đã thu'), cashCol('balanceVnd', 'Balance', 'Số dư')
-];
-function Reservations() {
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [paymentFilter, setPaymentFilter] = useState('');
-  const debouncedSearch = useDebouncedText(search);
-  const d = usePagedData('/admin/reservations', { search: debouncedSearch, status, payment: paymentFilter });
-  const [detail, setDetail] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
-  useEffect(() => { const fn = () => setDetail(new URLSearchParams(window.location.search).get('reservation') ?? ''); window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
-  const selected = useData<Row>(detail ? `/admin/reservations/${pathId(detail)}` : null);
-  const o = useOps(() => {
-    d.reload();
-    selected.reload();
-  });
-  const peers = useBookingPresence(o.actionState?.bookingCode || detail, o.actionState?.presenceOperation ?? 'viewing');
-  const createFields = [
-    field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', optionSource: 'published-room-types' }),
-    field('adults', 'Adults', 'Người lớn', { kind: 'number', min: 1, max: 20, initial: 2 }),
-    field('children', 'Children', 'Trẻ em', { kind: 'number', min: 0, max: 20, initial: 0 }),
-    field('guestName', 'Guest name', 'Tên khách', { maxLength: 120 }),
-    field('guestEmail', 'Email', 'Email', { kind: 'email' }),
-    field('guestPhone', 'Phone', 'Điện thoại', { required: false, maxLength: 32 }),
-    ...dateFields(),
-    field('specialRequests', 'Special requests', 'Yêu cầu đặc biệt', { required: false, kind: 'textarea', maxLength: 500 }),
-    field('ratePlan', 'Rate plan', 'Gói giá', { kind: 'select', initial: 'FLEXIBLE', choices: options(['FLEXIBLE', 'NON_REFUNDABLE']) }),
-    field('guaranteeMode', 'Reservation mode', 'Hình thức đặt', { kind: 'select', initial: 'PAY_AT_HOTEL', choices: [{ value: 'PAY_AT_HOTEL', label: L('Confirmed – pay at hotel', 'Xác nhận – trả tại khách sạn') }, { value: 'HOLD', label: L('15-minute hold', 'Giữ chỗ 15 phút') }] }),
-    field('promotionCode', 'Promotion code', 'Mã ưu đãi', { required: false }),
-    field('acceptedTerms', 'Guest agreed to the booking terms', 'Khách đã đồng ý điều khoản', { kind: 'check' })
-  ];
-  const create = () => o.open({
-    title: L('Create reservation', 'Tạo đặt phòng'), fields: createFields, detail: L('Create a reservation using current room availability and rate policies. Confirm the selected terms with the guest.', 'Tạo đặt phòng theo tồn phòng và gói giá hiện tại. Xác nhận điều khoản đã chọn với khách.'), run: async (v, id) => {
-      const payload = own(v, createFields);
-      if (payload.promotionCode)
-        payload.promotionCode = str(payload.promotionCode).trim().toUpperCase();
-      await o.api('/admin/reservations', { method: 'POST', body: { ...payload, ...(payload.ratePlan === 'NON_REFUNDABLE' ? { guaranteeMode: 'HOLD' } : {}), clientRequestId: id } });
-    }
-  });
-  const actions = (r: Row) => <RowActions>
-    <Act label={L('Details', 'Chi tiết')} onClick={() => setDetail(rcode(r))} />
-    {r.status === 'PENDING' && !r.paymentOrder && <Act label={L('Confirm hold', 'Xác nhận giữ chỗ')} onClick={() => o.action(L('Confirm reservation', 'Xác nhận đặt phòng'), `/admin/reservations/${pathId(r.code)}/confirm`, 'POST', [], undefined, L('Confirm only after verifying the guarantee.', 'Chỉ xác nhận sau khi kiểm tra bảo đảm.'))} />}
-    {o.manager && r.status === 'CONFIRMED' && <Act danger label={L('Hotel cancellation', 'Khách sạn hủy')} onClick={() => o.action(L('Cancel on behalf of hotel', 'Hủy do khách sạn'), `/admin/reservations/${pathId(r.code)}/hotel-cancel`, 'POST', [reason], undefined, L('Waive all cancellation charges; any received payment becomes refundable.', 'Miễn toàn bộ phí hủy; khoản đã thu cần được hoàn lại.'), true)} />}
-    {['PENDING', 'CONFIRMED'].includes(str(r.status)) && r.canCancel !== false && <Act danger label={L('Cancel', 'Hủy')} onClick={() => o.action(L('Cancel reservation', 'Hủy đặt phòng'), `/admin/reservations/${pathId(r.code)}/cancel`, 'POST', [reason], undefined, L('Cancellation fees are calculated by the server. Refunds are separate.', 'Phí hủy do máy chủ tính. Hoàn tiền là giao dịch riêng.'), true)} />}
-  </RowActions>;
-  return <Frame path="/reservations" reload={() => { d.reload(); }} action={<Button icon="plus" onClick={create}>
-    {o.t(L('New reservation', 'Tạo đặt phòng'))}
-  </Button>}>
-    <Card>
-      <div className="table-toolbar">
-        <SearchBox value={search} onChange={setSearch} placeholder={o.t(L('Search booking or guest', 'Tìm mã đặt hoặc tên khách'))} />
-        <NativeSelect value={status} choices={[{ value: '', label: o.t(L('All statuses', 'Tất cả trạng thái')) }, ...options(['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'NO_SHOW', 'EXPIRED']).map(x => ({ value: x.value, label: o.t(x.label) }))]} onChange={e => setStatus(e.target.value)} />
-      </div>
-      <NativeSelect label={o.t(L('Payment status', 'Trạng thái thanh toán'))} value={paymentFilter} choices={[{ value: '', label: o.t(L('All payments', 'Tất cả thanh toán')) }, ...options(['UNPAID', 'PARTIALLY_PAID', 'PAID', 'REFUND_PENDING']).map(x => ({ value: x.value, label: o.t(x.label) }))]} onChange={e => setPaymentFilter(e.target.value)} />
-      <DataState {...d}><Table pinnedFirst data={d.items} pagination={d.pagination} columns={[...bookingCols, col('actions', 'Actions', 'Thao tác', actions)]} /></DataState>
-    </Card>
-    {!!peers.length && <div className="fd-presence"><Icon name="users" />{o.t(L('Staff also viewing / editing', 'Nhân viên đang cùng xem / thao tác'))}: {peers.map(peer => peer.name).join(', ')}</div>}
-    {detail && <DataState {...selected}>
-      <Card title={`${o.t(L('Reservation', 'Đặt phòng'))} ${detail}`} action={<Act label={L('Close', 'Đóng')} onClick={() => setDetail('')} />}>
-        <div className="live-details">
-          {bookingCols.map(c => <div key={c.key}>
-            <span>
-              {o.t(c.label)}
-            </span>
-            <strong>
-              {c.render?.(obj(selected.data)) ?? str(selected.data?.[c.key])}
-            </strong>
-          </div>)}
-          {Boolean(selected.data?.paymentPolicySnapshot) && <div>
-            <span>{o.t(L('Balance due', 'Thu số dư'))}</span>
-            <strong>{o.t(obj(selected.data?.paymentPolicySnapshot).balanceDue === 'CHECK_OUT' ? L('At check-out', 'Khi trả phòng') : L('At check-in', 'Khi nhận phòng'))}</strong>
-          </div>}
-          <div>
-            <span>
-              {o.t(L('Special requests', 'Yêu cầu đặc biệt'))}
-            </span>
-            <strong>
-              {str(selected.data?.specialRequests) || '—'}
-            </strong>
-          </div>
-        </div>
-      </Card>
-    </DataState>}
-    {o.dialog}
-  </Frame>;
-}
+function Reservations() { return <ReservationWorkspace />; }
 function FrontDesk() {
   const [tab, setTab] = useState<FrontDeskTab>('arrivals');
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
@@ -579,7 +486,7 @@ function Payments() {
   const base = `/admin/payments/reservations/${pathId(code)}`;
   const serviceBase = '/admin/promotions';
   const payment = (refund: boolean) => o.action(refund ? L('Record refund', 'Ghi nhận hoàn tiền') : L('Record payment', 'Ghi nhận thu tiền'), `${base}/${refund ? 'manual-refund' : 'manual-payment'}`, 'POST', [
-    { ...amountField, initial: !refund && num(b?.initialPaymentShortfallVnd) > 0 ? num(b?.initialPaymentShortfallVnd) : Math.abs(num(b?.balanceVnd)) },
+    { ...amountField, max: !refund && num(b?.initialPaymentShortfallVnd) > 0 ? num(b?.initialPaymentShortfallVnd) : amountField.max, initial: !refund && num(b?.initialPaymentShortfallVnd) > 0 ? num(b?.initialPaymentShortfallVnd) : Math.abs(num(b?.balanceVnd)) },
     field('method', 'Method', 'Phương thức', { kind: 'select', choices: options(['CASH', 'BANK_TRANSFER']), initial: 'CASH' }),
     field('reference', 'Bank reference (required for transfer)', 'Mã giao dịch (bắt buộc khi chuyển khoản)', { required: false, maxLength: 120 }),
     field('note', 'Note', 'Ghi chú', { required: false, maxLength: 300 }),

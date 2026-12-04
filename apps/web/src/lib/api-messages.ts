@@ -1,6 +1,13 @@
 // Stable server messages are translated at render time, so existing toasts react
 // to language changes. Unknown future messages stay readable in their original language.
 const viMessages: Record<string, string> = {
+  "Select a valid initial payment and accept the booking terms.": "Chọn khoản thanh toán ban đầu hợp lệ và xác nhận điều khoản đặt phòng.",
+  "Initial payment requires a positive amount.": "Khoản thanh toán ban đầu phải lớn hơn 0.",
+  "Initial payment terms require review.": "Cần kiểm tra điều khoản thanh toán ban đầu.",
+  "Payment exceeds the required initial payment.": "Số tiền vượt quá khoản thanh toán ban đầu cần thu.",
+  "Cancellation quote changed. Please review a new quote.": "Báo giá hủy đã thay đổi. Vui lòng kiểm tra báo giá mới.",
+  "Invalid reservation date range.": "Khoảng ngày đặt phòng không hợp lệ.",
+  "Invalid reservation sort.": "Thứ tự sắp xếp không hợp lệ.",
   "Cancellation is closed after scheduled check-in.": "Đã hết hạn hủy đặt phòng từ giờ nhận phòng dự kiến.",
   "No-show requires staff confirmation.": "Chỉ nhân viên được xác nhận khách không đến.",
   "Arrival hold expired. Mark no-show or resolve the payment exception.": "Đã hết hạn giữ phòng. Xác nhận không đến hoặc đối soát ngoại lệ thanh toán.",
