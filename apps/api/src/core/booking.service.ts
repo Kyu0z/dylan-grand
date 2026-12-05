@@ -643,7 +643,7 @@ export class BookingService {
     }
   }
 
-  async pagedFrontDesk(request: PageRequest, tab: string, search = '') {
+  async pagedFrontDesk(request: PageRequest, tab: string, search = '', focus = '') {
     await this.expirePendingHolds();
     const today = hotelToday();
     const date = new Date(`${today}T00:00:00.000Z`);
@@ -678,12 +678,12 @@ export class BookingService {
       const needle = search.trim().toLowerCase();
       const matches = (row: { code: string; guest: { name: string; }; room: { number: string; }; }) => [row.code, row.guest.name, row.room.number].some(value => value.toLowerCase().includes(needle));
       if (tab === 'arrivals') {
-        const ordered = arrivals.filter(matches).sort((a, b) => Number(b.arrival.canNoShow) - Number(a.arrival.canNoShow) || (a.arrival.canNoShow && b.arrival.canNoShow ? a.arrival.noShowEligibleAt.valueOf() - b.arrival.noShowEligibleAt.valueOf() : 0));
+        const ordered = arrivals.filter(row => matches(row) && (focus === 'today' ? row.checkIn.toISOString().slice(0, 10) === today : focus === 'no-show' ? row.arrival.canNoShow : focus === 'payment-review' ? row.arrival.expired && row.arrival.paymentReviewRequired : true)).sort((a, b) => Number(b.arrival.canNoShow) - Number(a.arrival.canNoShow) || (a.arrival.canNoShow && b.arrival.canNoShow ? a.arrival.noShowEligibleAt.valueOf() - b.arrival.noShowEligibleAt.valueOf() : 0));
         const page = await paginate(request, async () => ordered.length, async (skip, take) => ordered.slice(skip, skip + take));
         return { ...page, counts, date: today, nextBoundaryAt };
       }
       if (tab === 'departures') {
-        const ordered = departures.filter(matches).sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.deadline - b.deadline);
+        const ordered = departures.filter(row => matches(row) && (focus === 'today' ? row.checkOut.toISOString().slice(0, 10) === today : focus === 'overdue' ? row.overdue : true)).sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.deadline - b.deadline);
         const page = await paginate(request, async () => ordered.length, async (skip, take) => {
           const ids = ordered.slice(skip, skip + take).map(row => row.id);
           const records = await tx.booking.findMany({ where: { id: { in: ids } }, include: bookingInclude });

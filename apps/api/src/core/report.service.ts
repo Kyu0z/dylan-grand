@@ -2,21 +2,14 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { ReportQueryDto } from './contracts';
 import { day, hotelToday } from './util';
+import { operationalOverview } from './dashboard-overview';
 
 @Injectable()
 export class ReportService {
   constructor(private readonly db: PrismaService) { }
 
-  async dashboard() {
-    const today = hotelToday();
-    const [rooms, reservations, arrivals, departures, dirty] = await Promise.all([
-      this.db.physicalRoom.count({ where: { sellable: true } }),
-      this.db.booking.count(),
-      this.db.booking.count({ where: { checkIn: day(today), status: 'CONFIRMED' } }),
-      this.db.booking.count({ where: { checkOut: day(today), status: 'CHECKED_IN' } }),
-      this.db.physicalRoom.count({ where: { cleaningStatus: 'DIRTY' } }),
-    ]);
-    return { date: today, sellableRooms: rooms, totalBookings: reservations, arrivals, departures, dirtyRooms: dirty };
+  dashboard(role: string) {
+    return operationalOverview(this.db, role);
   }
 
   async report(query: ReportQueryDto) {

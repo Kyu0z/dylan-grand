@@ -124,12 +124,12 @@ function CreateReservationDialog({ onClose, onDone }: { onClose: () => void; onD
 export function ReservationWorkspace() {
   const { t, language } = useLocale(); const { user } = useAdminAuth();
   const manager = user?.role === 'ADMIN' || user?.role === 'MANAGER';
-  const [search, setSearch] = useState(''), [status, setStatus] = useState(''), [payment, setPayment] = useState(''), [from, setFrom] = useState(''), [to, setTo] = useState(''), [sort, setSort] = useState('newest');
+  const [search, setSearch] = useState(''), [status, setStatus] = useState(() => { const status = new URLSearchParams(window.location.search).get('status') ?? ''; return bookingStatuses.includes(status) ? status : ''; }), [payment, setPayment] = useState(''), [from, setFrom] = useState(''), [to, setTo] = useState(''), [sort, setSort] = useState('newest');
   const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
   const [create, setCreate] = useState(false); const [cancel, setCancel] = useState<{ booking: Row; hotel: boolean; } | null>(null);
   const [clock, setClock] = useState(Date.now);
   const requested = useRef(Boolean(code));
-  useEffect(() => { const fn = () => { const next = new URLSearchParams(window.location.search).get('reservation') ?? ''; requested.current = Boolean(next); setCode(next); }; window.addEventListener('dgh:route-target', fn); const timer = window.setInterval(() => setClock(Date.now()), 30_000); return () => { window.removeEventListener('dgh:route-target', fn); window.clearInterval(timer); }; }, []);
+  useEffect(() => { const fn = () => { const next = new URLSearchParams(window.location.search).get('reservation') ?? ''; requested.current = Boolean(next); setCode(next); const status = new URLSearchParams(window.location.search).get('status'); if (status !== null) setStatus(bookingStatuses.includes(status) ? status : ''); }; window.addEventListener('dgh:route-target', fn); const timer = window.setInterval(() => setClock(Date.now()), 30_000); return () => { window.removeEventListener('dgh:route-target', fn); window.clearInterval(timer); }; }, []);
   const searchTerm = useDebouncedText(search);
   const rangeValid = (!from || validPickerValue(from, false)) && (!to || validPickerValue(to, false)) && (!from || !to || from <= to);
   const list = usePagedData(rangeValid ? '/admin/reservations' : null, { search: searchTerm, status, payment, from, to, sort }, { cachePaths: true });

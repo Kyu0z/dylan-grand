@@ -156,10 +156,11 @@ export class OnlinePaymentService {
       return { status, id: reserved.request.id };
     });
   }
-  refunds(page?: PageRequest) {
-    const query = { include: { paymentOrder: { select: { booking: { select: { code: true } }, provider: true } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+  refunds(page?: PageRequest, review = false) {
+    const where = review ? { status: { in: ['PROCESSING', 'REVIEW_REQUIRED'] } } : {};
+    const query = { where, include: { paymentOrder: { select: { booking: { select: { code: true } }, provider: true } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
     if (!page) return this.db.onlineRefundRequest.findMany({ ...query, take: 200 });
-    return paginate(page, () => this.db.onlineRefundRequest.count(), (skip, take) => this.db.onlineRefundRequest.findMany({ ...query, skip, take }));
+    return paginate(page, () => this.db.onlineRefundRequest.count({ where }), (skip, take) => this.db.onlineRefundRequest.findMany({ ...query, skip, take }));
   }
   async mockRefund(code: string, amountVnd: number, key: string, actorId: string) {
     if (gatewayConfig()?.provider !== 'MOCK') throw new NotFoundException();

@@ -1,82 +1,15 @@
-import { RealtimeProvider, useLiveRefresh } from './lib/realtime';
-import { LoadingRegion, MetricSkeleton, FormSkeleton } from './components/skeleton';
-import { useCallback, useEffect, useState } from 'react';
+import { RealtimeProvider } from './lib/realtime';
+import { LoadingRegion, FormSkeleton } from './components/skeleton';
+import { useEffect } from 'react';
 import { AdminShell, useAdminPath } from './components/shell';
-import { Button, Card, Icon, Metric, PageHeader } from './components/ui';
+import { Button, Icon } from './components/ui';
 import { AdminAuthProvider, canAccess, useAdminAuth } from './lib/admin-auth';
-import { L, nav, formatDate } from './lib/domain';
+import { L, nav } from './lib/domain';
 import { LocaleProvider, useLocale } from './lib/locale';
 import { AuthPage, publicPaths } from './pages/auth';
 import { StaffPage } from './pages/staff';
 import { BusinessPage } from './pages/business';
-type DashboardData = {
-  date: string;
-  sellableRooms: number;
-  totalBookings: number;
-  arrivals: number;
-  departures: number;
-  dirtyRooms: number;
-};
-function Dashboard() {
-  const { t } = useLocale();
-  const { api } = useAdminAuth();
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [attempt, setAttempt] = useState(0);
-  const reload = useCallback(() => setAttempt(x => x + 1), []);
-  useLiveRefresh('/admin/dashboard', reload);
-  useEffect(() => {
-    let active = true;
-    setFailed(false);
-    api<DashboardData>('/admin/dashboard')
-      .then(result => {
-        if (active) setData(result);
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [api, attempt]);
-  return <div className="page-stack">
-    <PageHeader
-      title={t(L('Overview', 'Tổng quan'))}
-      description={data ? formatDate(data.date, 'en') : undefined}
-      action={<Button variant="secondary" onClick={() => setAttempt(x => x + 1)}>
-        {t(L('Refresh', 'Tải lại'))}
-      </Button>}
-    />
-    {loading && !data ? <LoadingRegion><MetricSkeleton labels={[t(L('Sellable rooms', 'Phòng có thể bán')), t(L('Total reservations', 'Tổng lượt đặt phòng')), t(L('Arrivals today', 'Khách đến hôm nay')), t(L('Departures today', 'Khách đi hôm nay')), t(L('Dirty rooms', 'Phòng cần dọn'))]} /></LoadingRegion> : failed && !data ? <Card>
-      {t(L('Unable to load overview. Please retry.', 'Không thể tải tổng quan. Vui lòng thử lại.'))}
-    </Card> : <div className="metric-grid three">
-      <Metric
-        label={t(L('Sellable rooms', 'Phòng có thể bán'))}
-        value={data?.sellableRooms ?? '—'}
-        icon="bed"
-      />
-      <Metric
-        label={t(L('Total reservations', 'Tổng lượt đặt phòng'))}
-        value={data?.totalBookings ?? '—'}
-        icon="clipboard"
-      />
-      <Metric
-        label={t(L('Arrivals today', 'Khách đến hôm nay'))}
-        value={data?.arrivals ?? '—'}
-        icon="key"
-      />
-      <Metric
-        label={t(L('Departures today', 'Khách đi hôm nay'))}
-        value={data?.departures ?? '—'}
-        icon="door"
-      />
-      <Metric
-        label={t(L('Dirty rooms', 'Phòng cần dọn'))}
-        value={data?.dirtyRooms ?? '—'}
-        icon="sparkles"
-      />
-    </div>}
-  </div>;
-}
+import { OverviewAtelier } from './pages/overview-atelier';
 function RouteError({ status, onBack }: { status: 403 | 404; onBack: () => void }) {
   const { t } = useLocale();
   const denied = status === 403;
@@ -135,7 +68,7 @@ function Router() {
   if (routeError)
     content = <RouteError status={routeError} onBack={() => go('/dashboard', true)} />;
   else if (actual === '/dashboard')
-    content = <Dashboard />;
+    content = <OverviewAtelier key={`${user.id}:${user.role}`} go={go} />;
   else if (actual === '/staff')
     content = <StaffPage />;
   else

@@ -11,9 +11,9 @@ import { AssignRoomDto, ExtendStayDto, ExtendStayQuoteDto, LateArrivalDto, NoSho
 @Controller('admin/front-desk')
 export class AdminFrontDeskController {
   constructor(private readonly bookings: BookingService) { }
-  @Get() @ApiOperation({ summary: '[DB] Arrivals / In-house / Departures' }) list(@Query('page') page?: string, @Query('pageSize') pageSize?: string, @Query('tab') tab = 'arrivals', @Query('search') search = '') {
+  @Get() @ApiOperation({ summary: '[DB] Arrivals / In-house / Departures' }) list(@Query('page') page?: string, @Query('pageSize') pageSize?: string, @Query('tab') tab = 'arrivals', @Query('search') search = '', @Query('focus') focus = '') {
     const request = readPagination(page, pageSize);
-    return request ? this.bookings.pagedFrontDesk(request, tab, search) : this.bookings.frontDesk();
+    return request ? this.bookings.pagedFrontDesk(request, tab, search, focus) : this.bookings.frontDesk();
   }
   @Get('reservations/:code/room-options') @Header('Cache-Control', 'no-store')
   roomOptions(@Param('code') code: string, @Query('cursor') cursor?: string, @Query('search') search?: string, @Query('selected') selected?: string) { return this.bookings.assignableRoomOptions(code, cursor, search, selected); }

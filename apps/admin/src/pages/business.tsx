@@ -186,8 +186,10 @@ function Physical() {
     {o.dialog}
   </Frame>;
 }
+const routeQuery = (key: string) => new URLSearchParams(window.location.search).get(key) ?? '';
+const routeDate = (key: string, fallback: string) => { const v = routeQuery(key); return /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v ? v : fallback; };
 function Inventory() {
-  const [from, setFrom] = useState(today());
+  const [from, setFrom] = useState(() => routeDate('from', today()));
   const [length, setLength] = useState(7);
   const to = plusDays(from, length);
   const d = useData<Row>(`/admin/inventory?checkIn=${from}&checkOut=${to}`);
@@ -342,11 +344,14 @@ function Pricing() {
   </Frame>;
 }
 function Reservations() { return <ReservationWorkspace />; }
+const routeDeskTab = (): FrontDeskTab => { const tab = routeQuery('tab'); return tab === 'departures' || tab === 'inHouse' || tab === 'upcoming' ? tab : 'arrivals'; };
+const routeDeskFocus = () => { const value = routeQuery('focus'); return ['today', 'no-show', 'overdue', 'payment-review'].includes(value) ? value : ''; };
 function FrontDesk() {
-  const [tab, setTab] = useState<FrontDeskTab>('arrivals');
+  const [tab, setTab] = useState<FrontDeskTab>(routeDeskTab);
+  const [focus, setFocus] = useState(routeDeskFocus);
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
   const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
-  useEffect(() => { const fn = () => { const code = new URLSearchParams(window.location.search).get('reservation') ?? ''; setTab('arrivals'); setSearch(code); setSelected(code); }; window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
+  useEffect(() => { const fn = () => { const code = new URLSearchParams(window.location.search).get('reservation') ?? ''; setTab(routeDeskTab()); setFocus(routeDeskFocus()); setSearch(code); setSelected(code); }; window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
   const [extension, setExtension] = useState<Row | null>(null);
   const [assignment, setAssignment] = useState<Row | null>(null);
   const { status: socketStatus } = useRealtime();
@@ -355,7 +360,7 @@ function FrontDesk() {
   const [noShow, setNoShow] = useState<Row | null>(null);
   const [clock, setClock] = useState(Date.now);
   const debouncedSearch = useDebouncedText(search);
-  const d = usePagedData('/admin/front-desk', { tab, search: debouncedSearch }, { initialPageSize: 20, keepPreviousData: true, cachePaths: true });
+  const d = usePagedData('/admin/front-desk', { tab, search: debouncedSearch, focus }, { initialPageSize: 20, keepPreviousData: true, cachePaths: true });
   const lastCounts = useRef<Record<string, number>>({});
   useEffect(() => { if (d.data?.counts && !d.refreshing) lastCounts.current = d.data.counts; }, [d.data, d.refreshing]);
   const counts = d.refreshing && Object.keys(lastCounts.current).length ? lastCounts.current : d.data?.counts ?? lastCounts.current;
@@ -403,7 +408,7 @@ function FrontDesk() {
     { key: 'inHouse', label: L('In-house', 'Đang lưu trú'), icon: 'in-house' },
     { key: 'departures', label: L('Departures', 'Khách đi'), icon: 'departures' },
   ];
-  const switchTab = (next: FrontDeskTab) => { if (next === tab) return; setTab(next); setSelected(''); setSearch(''); };
+  const switchTab = (next: FrontDeskTab) => { if (next === tab && !focus) return; setTab(next); setFocus(''); setSelected(''); setSearch(''); };
   const act = (r: Row, operation: string) => {
     if (busy || stale) return;
     const base = `/admin/front-desk/reservations/${pathId(r.code)}`;
@@ -442,6 +447,7 @@ function FrontDesk() {
       <div className="fd-master-layout">
         <section className="fd-master-list" aria-label={o.t(L('Guest list', 'Danh sách khách'))}>
           <h3>{o.t(L('Guest list', 'Danh sách khách'))}</h3>
+          {focus && <div className="row-actions"><Badge tone="warning">{o.t(({ today: L('Today', 'Hôm nay'), 'no-show': L('Awaiting no-show', 'Chờ xác nhận không đến'), overdue: L('Overdue check-outs', 'Quá hạn trả phòng'), 'payment-review': L('Payment review', 'Cần kiểm tra bảo đảm') } as Record<string, Localized>)[focus])}</Badge><Button variant="secondary" onClick={() => { setFocus(''); setSelected(''); }}>{o.t(L('Clear filter', 'Bỏ lọc'))}</Button></div>}
           <SearchBox value={search} onChange={value => { setSearch(value); setSelected(''); }} placeholder={o.t(L('Search reference, guest or room', 'Tìm mã đặt, khách hoặc phòng'))} />
           <div ref={listScroll} className="fd-master-scroll" aria-busy={d.loading || d.refreshing}>
             {d.loading ? Array.from({ length: Math.min(5, d.pageSize) }, (_, i) => <div key={i} className="fd-guest-card"><Skeleton width="60%" /><Skeleton /><Skeleton width="70%" /></div>) : d.failed ? <Button variant="secondary" onClick={d.reload}>{o.t(L('Unable to load. Retry', 'Không tải được. Thử lại'))}</Button> : d.items.length ? d.items.map(item => <FrontDeskGuest key={rcode(item)} booking={item} active={code === rcode(item)} tab={tab} clock={clock} onSelect={() => setSelected(rcode(item))} />) : <p className="field-help">{o.t(L('No reservations found.', 'Không có đặt phòng.'))}</p>}
@@ -467,8 +473,11 @@ function Payments() {
   const { user } = useAdminAuth();
   const canManage = user?.role === 'ADMIN' || user?.role === 'MANAGER';
   const online = usePagedData(canManage ? '/admin/payments/online-orders' : null);
-  const refundRequests = usePagedData(canManage ? '/admin/payments/online-refunds' : null);
-  const ledger = usePagedData('/admin/payments');
+  const [paymentTarget, setPaymentTarget] = useState(() => ({ section: routeQuery('section'), kind: routeQuery('kind'), method: routeQuery('method'), from: routeQuery('from'), to: routeQuery('to'), review: routeQuery('review') }));
+  const refundRequests = usePagedData(canManage ? '/admin/payments/online-refunds' : null, { review: paymentTarget.review });
+  const ledger = usePagedData('/admin/payments', { kind: paymentTarget.kind, method: paymentTarget.method, from: paymentTarget.from, to: paymentTarget.to });
+  useEffect(() => { const handler = () => setPaymentTarget({ section: routeQuery('section'), kind: routeQuery('kind'), method: routeQuery('method'), from: routeQuery('from'), to: routeQuery('to'), review: routeQuery('review') }); window.addEventListener('dgh:route-target', handler); return () => window.removeEventListener('dgh:route-target', handler); }, []);
+  useEffect(() => { if (!['ledger', 'refunds'].includes(paymentTarget.section) || ledger.loading || (canManage && refundRequests.loading)) return; const frame = requestAnimationFrame(() => document.getElementById(`payment-${paymentTarget.section}`)?.scrollIntoView({ block: 'start' })); return () => cancelAnimationFrame(frame); }, [paymentTarget.section, ledger.loading, refundRequests.loading, canManage]);
   const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
   useEffect(() => { const fn = () => setCode(new URLSearchParams(window.location.search).get('reservation') ?? ''); window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
   const [optionsRevision, setOptionsRevision] = useState(0);
@@ -550,9 +559,10 @@ function Payments() {
       </DataState>}
     </Card>
     {canManage && <DataState {...online}><Card title={o.t(L('Online payment orders', 'Lệnh thanh toán trực tuyến'))}><Table pinnedFirst data={online.items} pagination={online.pagination} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(r.booking).code)), col('provider', 'Provider', 'Nhà cung cấp'), col('environment', 'Environment', 'Môi trường'), col('channel', 'Channel', 'Kênh'), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('transactionRef', 'Transaction', 'Mã giao dịch'), dateTimeCol('expiresAt', 'Expiry', 'Hết hạn'), col('action', 'Actions', 'Thao tác', r => r.provider === 'VNPAY' && <Act label={L('Reconcile', 'Đối soát')} onClick={() => o.action(L('Query VNPAY payment', 'Truy vấn thanh toán VNPAY'), `/admin/payments/online-orders/${pathId(r.id)}/reconcile`, 'POST', [], undefined, L('Query the provider; confirm only a verified successful transaction.', 'Truy vấn nhà cung cấp; chỉ xác nhận giao dịch thành công đã xác minh.'))} />)]} /></Card></DataState>}
-    {canManage && <DataState {...refundRequests}><Card title={o.t(L('Online refund requests', 'Yêu cầu hoàn tiền trực tuyến'))}><Table pinnedFirst data={refundRequests.items} pagination={refundRequests.pagination} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(obj(r.paymentOrder).booking).code)), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('providerRef', 'Reference', 'Mã giao dịch'), dateTimeCol('createdAt', 'Date', 'Ngày')]} /></Card></DataState>}
-    <DataState {...ledger}>
+    {canManage && <div id="payment-refunds" style={{ scrollMarginTop: 100 }}><DataState {...refundRequests}><Card title={o.t(L('Online refund requests', 'Yêu cầu hoàn tiền trực tuyến'))}><Table pinnedFirst data={refundRequests.items} pagination={refundRequests.pagination} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(obj(r.paymentOrder).booking).code)), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('providerRef', 'Reference', 'Mã giao dịch'), dateTimeCol('createdAt', 'Date', 'Ngày')]} />{paymentTarget.review && <Button variant="secondary" onClick={() => setPaymentTarget(v => ({ ...v, review: '' }))}>{o.t(L('Show all refund requests', 'Hiện tất cả yêu cầu hoàn tiền'))}</Button>}</Card></DataState></div>}
+    <div id="payment-ledger" style={{ scrollMarginTop: 100 }}><DataState {...ledger}>
       <Card title={o.t(L('Transaction ledger', 'Sổ giao dịch'))}>
+        {(paymentTarget.kind || paymentTarget.method || paymentTarget.from || paymentTarget.to) && <div className="table-toolbar"><span>{o.t(L('Filtered transactions', 'Giao dịch đã lọc'))}: {[paymentTarget.kind, paymentTarget.method, paymentTarget.from, paymentTarget.to].filter(Boolean).join(' · ')}</span><Button variant="secondary" onClick={() => setPaymentTarget(v => ({ ...v, kind: '', method: '', from: '', to: '' }))}>{o.t(L('Clear filter', 'Bỏ lọc'))}</Button></div>}
         <Table pinnedFirst data={ledger.items} pagination={ledger.pagination} columns={[
           col('booking', 'Reservation', 'Đặt phòng', r => str(obj(r.booking).code)),
           statusCol('kind', 'Kind', 'Loại'),
@@ -562,12 +572,16 @@ function Payments() {
           dateCol('createdAt', 'Date', 'Ngày')
         ]} />
       </Card>
-    </DataState>
+    </DataState></div>
     {o.dialog}
   </Frame>;
 }
 const housekeepingIcon = (status: string) => status === 'CLEAN' ? 'sparkles' : status === 'INSPECTED' ? 'shield' : 'info';
 function Housekeeping() {
+  const [filter, setFilter] = useState(() => ['DIRTY', 'CLEAN', 'INSPECTED'].includes(routeQuery('status')) ? routeQuery('status') : '');
+  const [room, setRoom] = useState(() => routeQuery('room'));
+  const [exactRoom, setExactRoom] = useState(() => Boolean(routeQuery('room')));
+  useEffect(() => { const handler = () => { const status = routeQuery('status'); setFilter(['DIRTY', 'CLEAN', 'INSPECTED'].includes(status) ? status : ''); setRoom(routeQuery('room')); setExactRoom(Boolean(routeQuery('room'))); }; window.addEventListener('dgh:route-target', handler); return () => window.removeEventListener('dgh:route-target', handler); }, []);
   const d = useData<Row[]>('/admin/housekeeping');
   const o = useOps(d.reload);
   return <Frame path="/housekeeping" reload={d.reload}>
@@ -576,7 +590,8 @@ function Housekeeping() {
         {['DIRTY', 'CLEAN', 'INSPECTED'].map(s => <Metric key={s} className={`hk-metric hk-metric-${s.toLowerCase()}`} label={o.t(L(s === 'DIRTY' ? 'Dirty' : s === 'CLEAN' ? 'Clean' : 'Inspected', s === 'DIRTY' ? 'Cần dọn' : s === 'CLEAN' ? 'Đã dọn' : 'Đã kiểm tra'))} value={rows(d.data).filter(r => r.cleaningStatus === s).length} icon={housekeepingIcon(s)} />)}
       </div>
       <Card>
-        <Table pinnedFirst data={rows(d.data)} columns={[
+        <div className="table-toolbar"><NativeSelect label={o.t(L('Cleaning status', 'Tình trạng vệ sinh'))} value={filter} choices={[{ value: '', label: o.t(L('All statuses', 'Tất cả trạng thái')) }, ...['DIRTY', 'CLEAN', 'INSPECTED'].map(value => ({ value, label: o.t(value === 'DIRTY' ? L('Dirty', 'Cần dọn') : value === 'CLEAN' ? L('Clean', 'Đã dọn') : L('Inspected', 'Đã kiểm tra')) }))]} onChange={e => setFilter(e.target.value)} /><SearchBox value={room} onChange={value => { setRoom(value); setExactRoom(false); }} placeholder={o.t(L('Room number', 'Số phòng'))} /><Button variant="secondary" onClick={() => { setFilter(''); setRoom(''); setExactRoom(false); }}>{o.t(L('Clear filter', 'Bỏ lọc'))}</Button></div>
+        <Table pinnedFirst resetKey={`${filter}:${room}`} data={rows(d.data).filter(r => (!filter || r.cleaningStatus === filter) && (!room || (exactRoom ? str(r.number) === room : str(r.number).toLowerCase().includes(room.toLowerCase()))))} columns={[
           col('number', 'Room', 'Phòng'),
           col('floor', 'Floor', 'Tầng'),
           statusCol('cleaningStatus', 'Status', 'Trạng thái'),
@@ -709,7 +724,7 @@ function Promotions() {
 }
 function Reports() {
   const { t } = useLocale();
-  const [range, setRange] = useState({ from: today().slice(0, 7) + '-01', to: plusDays(today(), 1) });
+  const [range, setRange] = useState(() => { const from = routeDate('from', today().slice(0, 7) + '-01'); const to = routeDate('to', plusDays(today(), 1)); return to > from ? { from, to } : { from: today().slice(0, 7) + '-01', to: plusDays(today(), 1) }; });
   const [filter, setFilter] = useState(range);
   const d = useData<Row>(`/admin/reports?from=${filter.from}&to=${filter.to}`);
   const data = d.data;

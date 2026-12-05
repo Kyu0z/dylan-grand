@@ -6,8 +6,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { ExtraServiceDto, FolioAdjustmentDto, ManualPaymentDto, ManualRefundDto, PromotionDto, ReviewDto, ReviewResponseDto, ServiceOrderDto, UpdateExtraServiceDto, UpdatePromotionDto } from './contracts';
-import { assertVnd } from './util';
-import { arrivalState, isHoldPolicy, snapshot } from './payment-policy';
+import { assertVnd, day } from './util';
+import { arrivalState, hotelInstant, isHoldPolicy, snapshot } from './payment-policy';
 @Injectable()
 export class FinanceService {
   constructor(private readonly db: PrismaService) { }
@@ -77,10 +77,16 @@ export class FinanceService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return this.folio(code);
   }
-  payments(page?: PageRequest) {
-    const query = { include: { booking: { select: { code: true } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+  payments(page?: PageRequest, filters: { kind?: string; method?: string; from?: string; to?: string } = {}) {
+    const { kind, method, from, to } = filters;
+    if (kind && !['PAYMENT', 'REFUND'].includes(kind) || method && !['CASH', 'BANK_TRANSFER', 'VNPAY', 'MOCK'].includes(method)) throw new BadRequestException('Invalid transaction filter.');
+    const start = from ? hotelInstant(day(from), '00:00') : undefined;
+    const end = to ? hotelInstant(day(to), '00:00') : undefined;
+    if (start && end && start >= end) throw new BadRequestException('Invalid transaction date range.');
+    const where: Prisma.PaymentTransactionWhereInput = { ...(kind ? { kind: kind as 'PAYMENT' | 'REFUND' } : {}), ...(method ? { method: method as 'CASH' | 'BANK_TRANSFER' | 'VNPAY' | 'MOCK' } : {}), ...(start || end ? { createdAt: { gte: start, lt: end } } : {}) };
+    const query = { where, include: { booking: { select: { code: true } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
     if (!page) return this.db.paymentTransaction.findMany(query);
-    return paginate(page, () => this.db.paymentTransaction.count(), (skip, take) => this.db.paymentTransaction.findMany({ ...query, skip, take }));
+    return paginate(page, () => this.db.paymentTransaction.count({ where }), (skip, take) => this.db.paymentTransaction.findMany({ ...query, skip, take }));
   }
   async recordPayment(code: string, dto: ManualPaymentDto, actorId: string) {
     const b = await this.getBooking(code);
