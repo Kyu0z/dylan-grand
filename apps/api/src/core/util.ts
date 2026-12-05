@@ -14,11 +14,17 @@ export function day(input: string): Date {
   return parsed;
 }
 
-export function hotelToday(): string {
+export function hotelToday(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: HOTEL_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date());
-  const part = (name: string) => parts.find((item) => item.type === name)?.value ?? '';
+    timeZone: HOTEL_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+
+  const part = (name: string) =>
+    parts.find((item) => item.type === name)?.value ?? '';
+
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
