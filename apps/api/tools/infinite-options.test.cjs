@@ -16,7 +16,7 @@ function load(file) {
 }
 const { BookingService } = load('core/booking.service.ts');
 const { AdminOptionsController } = load('modules/admin/options.controller.ts');
-const bookings = Array.from({ length: 42 }, (_, i) => ({ id: `id${String(i).padStart(2, '0')}`, code: `DGH-${String(i).padStart(2, '0')}`, customerId: i === 41 ? 'other' : 'owner', createdAt: new Date('2026-12-02'), guest: { name: `Guest ${i}` }, room: { number: `QA-${i}` } }));
+const bookings = Array.from({ length: 42 }, (_, i) => ({ id: `id${String(i).padStart(2, '0')}`, code: `DGH-${String(i).padStart(2, '0')}`, customerId: i === 41 ? 'other' : 'owner', createdAt: new Date('2026-12-02'), status: i % 2 ? 'CHECKED_OUT' : 'CONFIRMED', guest: { name: `Guest ${i}`, phone: i === 41 ? null : `09000000${String(i).padStart(2, '0')}`, email: `guest${i}@example.test` }, room: { number: `QA-${i}` } }));
 function matches(record, filter) {
   return Object.entries(filter ?? {}).every(([key, value]) => {
     if (key === 'OR') return value.some(part => matches(record, part));
@@ -77,3 +77,21 @@ test('preselected record outside first page resolved separately',async()=>{const
 test('inactive services not selectable even as pinned value',async()=>{const result=await ctrl().services(undefined,undefined,'R01');assert.equal(result.selected,null);assert.ok(result.items.every(r=>Number(r.value.slice(1))%2===0));});
 test('unpublished room excluded from public options',async()=>{const result=await ctrl().publishedRoomTypes(undefined,undefined,'R01');assert.equal(result.selected,null);});
 test('Vietnamese search, empty result, and input bounds',async()=>{assert.deepEqual((await ctrl().allRoomTypes(undefined,'Phòng 12')).items.map(r=>r.value),['R12']);assert.deepEqual((await ctrl().physicalRooms(undefined,'missing')).items,[]);await assert.rejects(ctrl().reservations(undefined,'x'.repeat(121)));});
+
+
+test('reservation options expose contact and booking state for paginated and pinned items', async () => {
+  const result = await ctrl().reservations(undefined, undefined, 'DGH-41');
+  assert.equal(result.items[0].labelEn, 'DGH-00 · Guest 0 · QA-0');
+  assert.equal(result.items[0].detailEn, '0900000000 · guest0@example.test');
+  assert.equal(result.items[0].detailVi, result.items[0].detailEn);
+  assert.equal(result.items[0].bookingStatus, 'CONFIRMED');
+  assert.equal(result.selected.bookingStatus, 'CHECKED_OUT');
+  assert.equal(result.selected.detailEn, 'guest41@example.test');
+});
+
+test('reservation option search supports phone and email beyond the first page', async () => {
+  const phone = await ctrl().reservations(undefined, '0900000040');
+  assert.deepEqual(phone.items.map(item => item.value), ['DGH-40']);
+  const email = await ctrl().reservations(undefined, 'GUEST41@EXAMPLE.TEST');
+  assert.deepEqual(email.items.map(item => item.value), ['DGH-41']);
+});

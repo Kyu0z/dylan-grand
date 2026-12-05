@@ -211,12 +211,12 @@ function GuestProfile({ guest, tab, onTab, refreshKey, onChanged }: {
     
       </div>
     <div className="guest-profile-metrics">
-      {[{ label: tr('Bookings', 'Đặt phòng'), value: bookings.length, icon: 'calendar' }, { label: tr('Completed stays', 'Lưu trú hoàn tất'), value: stays.length, icon: 'check' }, { label: tr('Booked nights¹', 'Đêm đặt¹'), value: stays.reduce((sum, booking) => sum + bookedNights(booking), 0), icon: 'moon' }, { label: tr('Reviews', 'Đánh giá'), value: reviewCount, icon: 'star' }].map(item => <div key={item.label} className="guest-profile-metric">
+      {[{ label: tr('Bookings', 'Đặt phòng'), value: bookings.length, icon: 'calendar' }, { label: tr('Completed stays', 'Lưu trú hoàn tất'), value: stays.length, icon: 'check' }, { label: tr('Booked nights', 'Đêm đặt'), value: stays.reduce((sum, booking) => sum + bookedNights(booking), 0), icon: 'moon' }, { label: tr('Reviews', 'Đánh giá'), value: reviewCount, icon: 'star' }].map(item => <div key={item.label} className="guest-profile-metric">
             <span><Icon name={item.icon} size={16}/>{item.label}</span>
             <strong>{item.value}</strong>
           </div>)}
     </div>
-    <small className="guest-metric-note">{tr('¹ Scheduled nights of completed bookings, not actual nights stayed.', '¹ Số đêm theo đặt phòng đã hoàn tất, không phải số đêm lưu trú thực tế.')}</small>
+    <small className="guest-metric-note">{tr('Scheduled nights of completed bookings, not actual nights stayed.', 'Số đêm theo đặt phòng đã hoàn tất, không phải số đêm lưu trú thực tế.')}</small>
     <div className="guest-section-tabs" aria-label={tr('Guest profile views', 'Thông tin hồ sơ khách')}>
       {tabs.map(item => <button key={item.key} type="button" aria-pressed={tab === item.key} className={tab === item.key ? 'active' : ''} onClick={() => onTab(item.key)}>{item.label}</button>)}
     </div>

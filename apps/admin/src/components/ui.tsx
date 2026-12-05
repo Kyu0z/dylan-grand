@@ -181,6 +181,7 @@ export function Badge({ children, tone = 'neutral' }: {
 }
 const statusTranslations: Record<string, string> = {
   Pending: 'Đang chờ',
+  'Pending hold': 'Đang giữ chỗ',
   Confirmed: 'Đã xác nhận',
   'Checked-in': 'Đã nhận phòng',
   'Checked-out': 'Đã trả phòng',
@@ -524,6 +525,16 @@ export function TextArea({ label, ...props }: TextareaHTMLAttributes<HTMLTextAre
     <textarea {...props} placeholder={props.readOnly ? props.placeholder : fieldPlaceholder(language, 'textarea', label ?? props['aria-label'], props.placeholder)} className={`field-control field-textarea ${props.className ?? ''}`.trim()} />
   </label>;
 }
+const reservationOptionStatuses: Record<string, string> = {
+  PENDING: 'Pending hold',
+  CONFIRMED: 'Confirmed',
+  CHECKED_IN: 'Checked-in',
+  CHECKED_OUT: 'Checked-out',
+  CANCELLED: 'Cancelled',
+  NO_SHOW: 'No-show',
+  EXPIRED: 'Expired',
+};
+
 export function NativeSelect({ label, choices, placeholder, value, onChange, name, className = '', remote, disabled, }: SelectHTMLAttributes<HTMLSelectElement> & {
   label?: ReactNode;
   choices: {
@@ -531,6 +542,7 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
     label: string;
     disabled?: boolean;
     detail?: string;
+    bookingStatus?: string;
   }[];
   placeholder?: string;
   remote?: { search: string; onSearch: (value: string) => void; loading: boolean; failed: boolean; hasMore: boolean; loadMore: () => void; };
@@ -571,19 +583,35 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
         const panel = event.currentTarget;
         if (remote && !remote.loading && !remote.failed && remote.hasMore && panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 28) remote.loadMore();
       }}>
-        {remote && <div className="remote-select-search"><input type="search" className="field-control" aria-label={language === 'vi' ? 'Tìm lựa chọn' : 'Search options'} placeholder={language === 'vi' ? 'Tìm kiếm…' : 'Search…'} value={remote.search} onChange={event => remote.onSearch(event.target.value)} onClick={event => event.stopPropagation()} /></div>}
+        {remote && <div className="remote-select-search">
+          <div className="remote-select-field">
+            <Icon name="search" size={16} />
+            <input
+              type="search"
+              className="remote-select-input"
+              aria-label={language === 'vi' ? 'Tìm lựa chọn' : 'Search options'}
+              placeholder={language === 'vi' ? 'Tìm kiếm…' : 'Search…'}
+              value={remote.search}
+              onChange={event => remote.onSearch(event.target.value)}
+              onClick={event => event.stopPropagation()}
+            />
+          </div>
+        </div>}
         <div role="listbox" aria-label={typeof label === 'string' ? label : undefined} aria-busy={remote?.loading}>
-          {choices.map((choice) => <button type="button" key={choice.value} role="option" disabled={choice.disabled} aria-disabled={choice.disabled || undefined} aria-selected={choice.value === currentValue} className={`select-option ${choice.value === currentValue ? 'selected' : ''} ${choice.detail ? 'select-option-detailed' : ''}`} onClick={() => {
+          {choices.map((choice) => <button type="button" key={choice.value} role="option" disabled={choice.disabled} aria-disabled={choice.disabled || undefined} aria-selected={choice.value === currentValue} className={`select-option ${choice.value === currentValue ? 'selected' : ''} ${choice.detail || choice.bookingStatus ? 'select-option-detailed' : ''} ${choice.bookingStatus ? 'select-option-reservation' : ''}`} onClick={() => {
             if (choice.disabled) return;
             emitSelectValue(name, choice.value, onChange);
             setOpen(false);
             selectTriggerRef.current?.focus();
           }}>
-            <span className={choice.detail ? 'select-option-copy' : undefined}>
+            <span className={choice.detail || choice.bookingStatus ? 'select-option-copy' : undefined}>
               {choice.label}
               {choice.detail && <small className="select-option-detail">{choice.detail}</small>}
             </span>
-            {choice.detail && choice.disabled ? <Icon name="info" size={15} className="select-option-warning" /> : choice.detail || choice.value === currentValue ? <Icon name="check" size={14} /> : null}
+            {choice.bookingStatus ? <span className="select-option-status">
+              <Status value={reservationOptionStatuses[choice.bookingStatus] ?? choice.bookingStatus} />
+              {choice.value === currentValue && <Icon name="check" size={14} />}
+            </span> : choice.detail && choice.disabled ? <Icon name="info" size={15} className="select-option-warning" /> : choice.detail || choice.value === currentValue ? <Icon name="check" size={14} /> : null}
           </button>)}
         </div>
         {remote && <div className="remote-select-footer">

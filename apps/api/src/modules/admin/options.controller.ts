@@ -4,7 +4,14 @@ import { Roles } from '../../common/auth/auth.guard';
 import { PrismaService } from '../../database/prisma.service';
 
 const SIZE = 5;
-type Option = { value: string; labelEn: string; labelVi: string };
+type Option = {
+  value: string;
+  labelEn: string;
+  labelVi: string;
+  detailEn?: string;
+  detailVi?: string;
+  bookingStatus?: string;
+};
 function page<T>(records: T[], map: (record: T) => Option, selected: T | null = null) {
   const items = records.slice(0, SIZE).map(map);
   return { items, nextCursor: records.length > SIZE ? items[SIZE - 1]!.value : null, selected: selected ? map(selected) : null };
@@ -53,10 +60,44 @@ export class AdminOptionsController {
   async reservations(@Query('cursor') cursor?: string, @Query('search') search?: string, @Query('selected') selected?: string) {
     const after = queryText(cursor, 40), q = queryText(search, 120), chosen = queryText(selected, 40);
     const contains = { contains: q, mode: 'insensitive' as const };
-    const select = { code: true, guest: { select: { name: true } }, room: { select: { number: true } } } as const;
-    const records = await this.db.booking.findMany({ where: { ...(after ? { code: { gt: after } } : {}), ...(q ? { OR: [{ code: contains }, { guest: { name: contains } }, { room: { number: contains } }] } : {}) }, select, orderBy: { code: 'asc' }, take: SIZE + 1 });
-    const pinned = chosen && !records.slice(0, SIZE).some(r => r.code === chosen) ? await this.db.booking.findUnique({ where: { code: chosen }, select }) : null;
-    return page(records, r => ({ value: r.code, labelEn: `${r.code} · ${r.guest.name} · ${r.room.number}`, labelVi: `${r.code} · ${r.guest.name} · ${r.room.number}` }), pinned);
+    const select = {
+      code: true,
+      status: true,
+      guest: { select: { name: true, phone: true, email: true } },
+      room: { select: { number: true } },
+    } as const;
+    const records = await this.db.booking.findMany({
+      where: {
+        ...(after ? { code: { gt: after } } : {}),
+        ...(q ? {
+          OR: [
+            { code: contains },
+            { guest: { name: contains } },
+            { guest: { phone: contains } },
+            { guest: { email: contains } },
+            { room: { number: contains } },
+          ],
+        } : {}),
+      },
+      select,
+      orderBy: { code: 'asc' },
+      take: SIZE + 1,
+    });
+    const pinned = chosen && !records.slice(0, SIZE).some(r => r.code === chosen)
+      ? await this.db.booking.findUnique({ where: { code: chosen }, select })
+      : null;
+    return page(records, r => {
+      const label = `${r.code} · ${r.guest.name} · ${r.room.number}`;
+      const contact = [r.guest.phone, r.guest.email].filter(Boolean).join(' · ');
+      return {
+        value: r.code,
+        labelEn: label,
+        labelVi: label,
+        detailEn: contact || 'No contact information',
+        detailVi: contact || 'Chưa có thông tin liên hệ',
+        bookingStatus: r.status,
+      };
+    }, pinned);
   }
 
   @Get('services') @Header('Cache-Control', 'no-store')

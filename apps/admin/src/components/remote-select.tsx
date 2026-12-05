@@ -4,7 +4,15 @@ import { useAdminAuth } from '../lib/admin-auth';
 import { useLocale } from '../lib/locale';
 
 export type OptionSource = 'room-types' | 'published-room-types' | 'physical-rooms' | 'reservations' | 'services';
-type Option = { value: string; labelEn: string; labelVi: string; disabled?: boolean; detailEn?: string; detailVi?: string; };
+type Option = {
+  value: string;
+  labelEn: string;
+  labelVi: string;
+  disabled?: boolean;
+  detailEn?: string;
+  detailVi?: string;
+  bookingStatus?: string;
+};
 type OptionPage = { items: Option[]; nextCursor: string | null; selected: Option | null; };
 type Props = Omit<ComponentProps<typeof NativeSelect>, 'choices' | 'remote'> & ({ source: OptionSource; endpoint?: never; } | { endpoint: string; source?: never; }) & { refreshKey?: number; choices?: { value: string; label: string; }[]; onValidityChange?: (valid: boolean, pending: boolean, detail?: string) => void; };
 
@@ -67,7 +75,13 @@ export function RemoteSelect({ source, endpoint, refreshKey = 0, choices = [], o
   const selectedItem = items.find(item => item.value === selectedValue) ?? (pinned?.value === selectedValue ? pinned : null);
   const selectedDetail = selectedItem?.disabled ? (language === 'vi' ? selectedItem.detailVi : selectedItem.detailEn) : undefined;
   useEffect(() => { onValidityChange?.(!loading && !failed && Boolean(selectedItem && !selectedItem.disabled), loading, selectedDetail); }, [onValidityChange, loading, failed, selectedItem, selectedDetail]);
-  const toChoice = (item: Option) => ({ value: item.value, label: language === 'vi' ? item.labelVi : item.labelEn, disabled: item.disabled, detail: language === 'vi' ? item.detailVi : item.detailEn });
+  const toChoice = (item: Option) => ({
+    value: item.value,
+    label: language === 'vi' ? item.labelVi : item.labelEn,
+    disabled: item.disabled,
+    detail: language === 'vi' ? item.detailVi : item.detailEn,
+    bookingStatus: item.bookingStatus,
+  });
   const options = [...choices, ...items.map(toChoice)];
   if (selectedItem && !options.some(option => option.value === selectedItem.value)) options.unshift(toChoice(selectedItem));
   return <NativeSelect {...props} choices={options} remote={{ search, onSearch: value => { if (value !== search) { generation.current++; pending.current = false; setLoading(true); setSearch(value); } }, loading, failed, hasMore, loadMore: () => { if (!loading && (failed || hasMore)) void load(); } }} />;
