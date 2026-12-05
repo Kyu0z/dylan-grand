@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Icon, PageHeader } from '../components/ui';
 import { LoadingRegion, Skeleton } from '../components/skeleton';
 import { canAccess, useAdminAuth } from '../lib/admin-auth';
-import { formatDate, formatMoney, L } from '../lib/domain';
+import { formatMoney, L } from '../lib/domain';
 import { useLocale } from '../lib/locale';
 import { useData } from './business-ui';
 import { FrontDeskIcon } from './front-desk-visuals';
@@ -383,10 +383,54 @@ export function OverviewAtelier({ go }: { go: Navigate; }) {
     document.addEventListener('visibilitychange', visible);
     return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };
   }, [data, d.refreshing, d.refreshFailed, d.reload]);
+  const locale = language === 'vi' ? 'vi-VN' : 'en-GB';
+  const hotelDate = data ? new Date(`${data.date}T00:00:00Z`) : null;
+  const generatedAt = data ? new Date(data.generatedAt) : null;
+  const dayLabel = hotelDate && Number.isFinite(hotelDate.getTime())
+    ? new Intl.DateTimeFormat(locale, {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      weekday: 'long',
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    }).format(hotelDate)
+    : '—';
+  const updatedTime = generatedAt && Number.isFinite(generatedAt.getTime())
+    ? new Intl.DateTimeFormat(locale, {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(generatedAt)
+    : '—';
+  const syncFailed = d.failed || d.refreshFailed;
+  const syncing = d.loading || d.refreshing;
+  const syncText = syncing
+    ? t(L('Updating…', 'Đang cập nhật…'))
+    : syncFailed
+      ? t(L('Update failed', 'Cập nhật thất bại'))
+      : t(L('Last updated', 'Cập nhật lần cuối'));
   return <div className="page-stack ov-atelier">
-    <PageHeader title={t(L('Overview', 'Tổng quan'))} description={data ? formatDate(data.date, language) : undefined} action={<Button variant="secondary" icon="refresh" onClick={d.reload}>
-      {t(L('Refresh', 'Tải lại'))}
-    </Button>} />
+    <header className="ov-signature-header">
+      <PageHeader title={t(L('Overview', 'Tổng quan'))} action={<Button variant="secondary" icon="refresh" onClick={d.reload}>
+        {t(L('Refresh', 'Tải lại'))}
+      </Button>} />
+      <div className="ov-signature-meta">
+        <time className="ov-signature-date" dateTime={data?.date}>
+          {dayLabel}
+        </time>
+        <div className={`ov-signature-sync${syncFailed && !syncing ? ' ov-signature-sync-error' : ''}`} role="status" aria-live="polite" aria-atomic="true">
+          <Icon name={syncing ? 'refresh' : syncFailed ? 'info' : 'clock'} size={14} />
+          <span>
+            {syncText}
+            {!syncing && !syncFailed ? `: ${updatedTime}` : ''}
+          </span>
+          {syncFailed && !syncing && data && <span className="ov-signature-last-time">
+            · {t(L('Last updated', 'Lần cuối'))}: {updatedTime}
+          </span>}
+        </div>
+      </div>
+    </header>
 
     {d.loading && !data ? <LoadingRegion>
       <div className="ov-tiles">
@@ -408,10 +452,6 @@ export function OverviewAtelier({ go }: { go: Navigate; }) {
         {t(L('Retry', 'Thử lại'))}
       </Button>
     </Panel> : <>
-
-      <div className="ov-sync" role="status">
-        {d.refreshFailed ? t(L('Update failed. Showing last available data.', 'Cập nhật thất bại. Đang hiển thị dữ liệu gần nhất.')) : d.refreshing ? t(L('Updating…', 'Đang đồng bộ…')) : t(L('Updated', 'Đã cập nhật')) + ' · ' + new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }).format(new Date(data.generatedAt))}
-      </div>
 
       <div className={`ov-tiles ${operations ? '' : 'ov-tiles-three'}`}>
 
