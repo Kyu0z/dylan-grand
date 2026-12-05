@@ -579,10 +579,7 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
         </span>
         <Icon name="down" size={15} className={`control-icon ${open ? 'rotate' : ''}`} />
       </button>
-      {open && !disabled && <div className="popover-panel select-panel" onScroll={event => {
-        const panel = event.currentTarget;
-        if (remote && !remote.loading && !remote.failed && remote.hasMore && panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 28) remote.loadMore();
-      }}>
+      {open && !disabled && <div className={`popover-panel select-panel${remote ? ' remote-select-panel' : ''}`}>
         {remote && <div className="remote-select-search">
           <div className="remote-select-field">
             <Icon name="search" size={16} />
@@ -597,26 +594,42 @@ export function NativeSelect({ label, choices, placeholder, value, onChange, nam
             />
           </div>
         </div>}
-        <div role="listbox" aria-label={typeof label === 'string' ? label : undefined} aria-busy={remote?.loading}>
-          {choices.map((choice) => <button type="button" key={choice.value} role="option" disabled={choice.disabled} aria-disabled={choice.disabled || undefined} aria-selected={choice.value === currentValue} className={`select-option ${choice.value === currentValue ? 'selected' : ''} ${choice.detail || choice.bookingStatus ? 'select-option-detailed' : ''} ${choice.bookingStatus ? 'select-option-reservation' : ''}`} onClick={() => {
-            if (choice.disabled) return;
-            emitSelectValue(name, choice.value, onChange);
-            setOpen(false);
-            selectTriggerRef.current?.focus();
-          }}>
-            <span className={choice.detail || choice.bookingStatus ? 'select-option-copy' : undefined}>
-              {choice.label}
-              {choice.detail && <small className="select-option-detail">{choice.detail}</small>}
-            </span>
-            {choice.bookingStatus ? <span className="select-option-status">
-              <Status value={reservationOptionStatuses[choice.bookingStatus] ?? choice.bookingStatus} />
-              {choice.value === currentValue && <Icon name="check" size={14} />}
-            </span> : choice.detail && choice.disabled ? <Icon name="info" size={15} className="select-option-warning" /> : choice.detail || choice.value === currentValue ? <Icon name="check" size={14} /> : null}
-          </button>)}
+        <div
+          className="select-options-scroll"
+          onScroll={event => {
+            const panel = event.currentTarget;
+            if (
+              remote &&
+              !remote.loading &&
+              !remote.failed &&
+              remote.hasMore &&
+              panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 28
+            ) {
+              remote.loadMore();
+            }
+          }}
+        >
+          <div role="listbox" aria-label={typeof label === 'string' ? label : undefined} aria-busy={remote?.loading}>
+            {choices.map((choice) => <button type="button" key={choice.value} role="option" disabled={choice.disabled} aria-disabled={choice.disabled || undefined} aria-selected={choice.value === currentValue} className={`select-option ${choice.value === currentValue ? 'selected' : ''} ${choice.detail || choice.bookingStatus ? 'select-option-detailed' : ''} ${choice.bookingStatus ? 'select-option-reservation' : ''}`} onClick={() => {
+              if (choice.disabled) return;
+              emitSelectValue(name, choice.value, onChange);
+              setOpen(false);
+              selectTriggerRef.current?.focus();
+            }}>
+              <span className={choice.detail || choice.bookingStatus ? 'select-option-copy' : undefined}>
+                {choice.label}
+                {choice.detail && <small className="select-option-detail">{choice.detail}</small>}
+              </span>
+              {choice.bookingStatus ? <span className="select-option-status">
+                <Status value={reservationOptionStatuses[choice.bookingStatus] ?? choice.bookingStatus} />
+                {choice.value === currentValue && <Icon name="check" size={14} />}
+              </span> : choice.detail && choice.disabled ? <Icon name="info" size={15} className="select-option-warning" /> : choice.detail || choice.value === currentValue ? <Icon name="check" size={14} /> : null}
+            </button>)}
+          </div>
+          {remote && <div className="remote-select-footer">
+            {remote.loading ? <span role="status">{language === 'vi' ? 'Đang tải…' : 'Loading…'}</span> : remote.failed || remote.hasMore ? <button type="button" className="select-option" onClick={remote.loadMore}>{remote.failed ? (language === 'vi' ? 'Thử lại' : 'Retry') : (language === 'vi' ? 'Tải thêm' : 'Load more')}</button> : !choices.length ? <span role="status">{language === 'vi' ? 'Không có lựa chọn' : 'No options found'}</span> : null}
+          </div>}
         </div>
-        {remote && <div className="remote-select-footer">
-          {remote.loading ? <span role="status">{language === 'vi' ? 'Đang tải…' : 'Loading…'}</span> : remote.failed || remote.hasMore ? <button type="button" className="select-option" onClick={remote.loadMore}>{remote.failed ? (language === 'vi' ? 'Thử lại' : 'Retry') : (language === 'vi' ? 'Tải thêm' : 'Load more')}</button> : !choices.length ? <span role="status">{language === 'vi' ? 'Không có lựa chọn' : 'No options found'}</span> : null}
-        </div>}
       </div>}
     </div>
   </label>;

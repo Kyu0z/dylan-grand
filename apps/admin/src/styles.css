@@ -4622,13 +4622,24 @@ body,
 .fd-refresh-status.warning { color: var(--warning); }
 .fd-refresh-status .btn { min-height: 32px; padding: 5px 10px; }
 
-/* Remote select retains the custom dropdown, theme and internal scrolling. */
+/* Keep the search header outside the scrolling options, including in modals. */
+.select-panel.remote-select-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 .remote-select-search {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  flex: 0 0 auto;
   background: var(--paper);
   padding: 4px 4px 8px;
+}
+.remote-select-panel > .select-options-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
 }
 .remote-select-field {
   display: flex;
