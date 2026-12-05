@@ -31,5 +31,6 @@ export function folioAvailability(folio: FolioFields, refreshing = false, refres
               : folio.arrivalPaymentLocked === true
                 ? L('Remaining balance is due at check-out.', 'Số dư được thu khi trả phòng.')
                 : undefined);
-  return { payment, mutation, refund: fresh, balance };
+  const refund = fresh ?? (folio.refundInProgress === true ? L('Existing refund requires reconciliation.', 'Yêu cầu hoàn tiền trước đó cần đối soát.') : typeof folio.refundLimitVnd === 'number' && folio.refundLimitVnd <= 0 ? L('No refundable amount through the original payment source.', 'Không còn khoản có thể hoàn qua nguồn thanh toán gốc.') : undefined);
+  return { payment, mutation, refund, balance };
 }

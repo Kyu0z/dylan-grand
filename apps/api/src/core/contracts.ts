@@ -549,6 +549,16 @@ export class ServiceOrderDto {
   @Min(1)
   @Max(30)
   quantity!: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2000000000)
+  expectedUnitPriceVnd?: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(2000000000)
+  expectedDueVnd?: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt()
+  expectedNetReceivedVnd?: number;
 }
 export class PromotionDto {
   @ApiPropertyOptional({ example: 'WELCOME10', description: 'Omit to generate a unique code on the server.' })
@@ -626,6 +636,10 @@ export class SetActiveDto {
   isActive!: boolean;
 }
 export class FolioAdjustmentDto {
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(2000000000)
+  expectedDueVnd?: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt()
+  expectedNetReceivedVnd?: number;
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

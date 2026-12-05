@@ -26,7 +26,7 @@ export class FinanceService {
     return { received, refunded, netReceived: received - refunded };
   }
   async folio(code: string) {
-    const b = await this.db.booking.findUnique({ where: { code }, include: { payments: { orderBy: { createdAt: 'asc' } }, adjustments: true, services: { include: { service: true } } } });
+    const b = await this.db.booking.findUnique({ where: { code }, include: { guest: { select: { name: true, email: true, phone: true } }, room: { select: { number: true } }, payments: { orderBy: { createdAt: 'asc' } }, adjustments: true, services: { include: { service: true } } } });
     if (!b)
       throw new NotFoundException('Booking not found.');
     const dueVnd = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(b.status) ? b.cancelFeeVnd : b.totalVnd;
@@ -35,15 +35,19 @@ export class FinanceService {
     const paymentStatus = balanceVnd < 0 ? 'REFUND_PENDING' : totals.refunded > 0 ? (totals.netReceived <= 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED') :
       totals.netReceived <= 0 ? 'UNPAID' : balanceVnd <= 0 ? 'PAID' : 'PARTIALLY_PAID';
     const arrival = arrivalState({ ...b, paidVnd: totals.netReceived });
+    const order = await this.db.paymentOrder.findUnique({ where: { bookingId: b.id }, select: { id: true, provider: true, status: true, amountVnd: true, transactionRef: true } });
+    const refundInProgress = Boolean(order && await this.db.onlineRefundRequest.count({ where: { paymentOrderId: order.id, status: { in: ['PROCESSING', 'REVIEW_REQUIRED'] } } }));
+    const refundableBySource = !order ? Math.max(0, -balanceVnd) : order.provider === 'VNPAY' && order.transactionRef ? Math.max(0, order.amountVnd - b.payments.filter(p => p.method === 'VNPAY' && p.kind === 'REFUND').reduce((sum, p) => sum + p.amountVnd, 0)) : order.provider === 'MOCK' ? Math.max(0, b.payments.filter(p => p.method === 'MOCK').reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0)) : 0;
+    const refundLimitVnd = refundInProgress ? 0 : Math.min(Math.max(0, -balanceVnd), refundableBySource);
     const restrictArrival = b.status === 'CONFIRMED' && arrival.modern;
     return {
       arrivalPaymentLocked: restrictArrival && (arrival.expired || !arrival.paymentReviewRequired),
       manualHoldInitialPaymentValid: b.status !== 'PENDING' || (Number.isSafeInteger(snapshot(b.paymentPolicySnapshot)?.payNowVnd) && (snapshot(b.paymentPolicySnapshot)?.payNowVnd ?? 0) > 0),
       initialPaymentShortfallVnd: b.status === 'PENDING' ? Math.max(0, (snapshot(b.paymentPolicySnapshot)?.payNowVnd ?? 0) - totals.netReceived) : restrictArrival && !arrival.expired ? Math.max(0, arrival.requiredVnd - totals.netReceived) : 0,
       arrivalMutationLocked: restrictArrival && arrival.expired,
-      code, bookingStatus: b.status, dueVnd, roomTotalVnd: b.roomTotalVnd, discountVnd: b.discountVnd,
+      code, guest: b.guest, room: b.room, bookingStatus: b.status, dueVnd, roomTotalVnd: b.roomTotalVnd, discountVnd: b.discountVnd,
       extraTotalVnd: b.extraTotalVnd, cancellationFeeVnd: b.cancelFeeVnd, ...totals, balanceVnd, paymentStatus,
-      paymentOrder: await this.db.paymentOrder.findUnique({ where: { bookingId: b.id }, select: { provider: true, status: true, amountVnd: true } }), services: b.services, adjustments: b.adjustments, transactions: b.payments
+      refundInProgress, refundLimitVnd, paymentOrder: order ? { provider: order.provider, status: order.status, amountVnd: order.amountVnd } : null, services: b.services, adjustments: b.adjustments, transactions: b.payments
     };
   }
   async adjustFolio(code: string, dto: FolioAdjustmentDto, actorId: string) {
@@ -70,6 +74,8 @@ export class FinanceService {
         const payments = await tx.paymentTransaction.findMany({ where: { bookingId: current.id } });
         if (arrivalState({ ...current, paidVnd: this.sums(payments).netReceived }).expired) throw new ConflictException('Arrival hold expired. Mark no-show or resolve the payment exception.');
       }
+      if (dto.expectedDueVnd !== undefined && current.totalVnd !== dto.expectedDueVnd) throw new ConflictException('Folio changed. Review the latest balance.');
+      if (dto.expectedNetReceivedVnd !== undefined && this.sums(await tx.paymentTransaction.findMany({ where: { bookingId: current.id } })).netReceived !== dto.expectedNetReceivedVnd) throw new ConflictException('Folio changed. Review the latest balance.');
       assertVnd(current.totalVnd + dto.amountVnd);
       await tx.folioAdjustment.create({ data: { bookingId: booking.id, amountVnd: dto.amountVnd, reason: dto.reason, actorId, idempotencyKey: dto.idempotencyKey } });
       await tx.booking.update({ where: { id: booking.id }, data: { totalVnd: { increment: dto.amountVnd } } });
@@ -77,16 +83,43 @@ export class FinanceService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return this.folio(code);
   }
-  payments(page?: PageRequest, filters: { kind?: string; method?: string; from?: string; to?: string } = {}) {
+  payments(page?: PageRequest, filters: { kind?: string; method?: string; from?: string; to?: string; search?: string } = {}) {
     const { kind, method, from, to } = filters;
+    const search = filters.search?.trim() ?? '';
+    if (search.length > 120) throw new BadRequestException('Invalid search.');
+    const contains = { contains: search, mode: 'insensitive' as const };
     if (kind && !['PAYMENT', 'REFUND'].includes(kind) || method && !['CASH', 'BANK_TRANSFER', 'VNPAY', 'MOCK'].includes(method)) throw new BadRequestException('Invalid transaction filter.');
     const start = from ? hotelInstant(day(from), '00:00') : undefined;
     const end = to ? hotelInstant(day(to), '00:00') : undefined;
     if (start && end && start >= end) throw new BadRequestException('Invalid transaction date range.');
-    const where: Prisma.PaymentTransactionWhereInput = { ...(kind ? { kind: kind as 'PAYMENT' | 'REFUND' } : {}), ...(method ? { method: method as 'CASH' | 'BANK_TRANSFER' | 'VNPAY' | 'MOCK' } : {}), ...(start || end ? { createdAt: { gte: start, lt: end } } : {}) };
+    const where: Prisma.PaymentTransactionWhereInput = { ...(search ? { OR: [{ booking: { code: contains } }, { reference: contains }] } : {}), ...(kind ? { kind: kind as 'PAYMENT' | 'REFUND' } : {}), ...(method ? { method: method as 'CASH' | 'BANK_TRANSFER' | 'VNPAY' | 'MOCK' } : {}), ...(start || end ? { createdAt: { gte: start, lt: end } } : {}) };
     const query = { where, include: { booking: { select: { code: true } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
     if (!page) return this.db.paymentTransaction.findMany(query);
     return paginate(page, () => this.db.paymentTransaction.count({ where }), (skip, take) => this.db.paymentTransaction.findMany({ ...query, skip, take }));
+  }
+  async refundCandidates(page: PageRequest) {
+    // Credit balances are obligations to review, not authorization to send money.
+    // Exclude unresolved online requests so the same amount is not offered twice.
+    const eligible = Prisma.sql`FROM "Booking" b
+      JOIN (SELECT "bookingId", SUM(CASE WHEN kind = 'PAYMENT' THEN "amountVnd" ELSE -"amountVnd" END) AS net
+        FROM "PaymentTransaction" GROUP BY "bookingId") p ON p."bookingId" = b.id
+      LEFT JOIN "PaymentOrder" o ON o."bookingId" = b.id
+      WHERE p.net > CASE WHEN b.status IN ('CANCELLED','NO_SHOW','EXPIRED') THEN b."cancelFeeVnd" ELSE b."totalVnd" END
+      AND NOT EXISTS (SELECT 1 FROM "OnlineRefundRequest" r WHERE r."paymentOrderId" = o.id AND r.status IN ('PROCESSING','REVIEW_REQUIRED'))`;
+    return paginate(page, async () => {
+      const result = await this.db.$queryRaw<{ count: bigint }[]>(Prisma.sql`SELECT COUNT(*) AS count ${eligible}`);
+      return Number(result[0]?.count ?? 0);
+    }, async (skip, take) => {
+      const records = await this.db.$queryRaw<{ code: string; bookingStatus: string; provider: string | null; amount: bigint }[]>(Prisma.sql`SELECT b.code, b.status::text AS "bookingStatus", o.provider,
+        p.net - CASE WHEN b.status IN ('CANCELLED','NO_SHOW','EXPIRED') THEN b."cancelFeeVnd" ELSE b."totalVnd" END AS amount
+        ${eligible} ORDER BY b."createdAt" DESC, b.id DESC OFFSET ${skip} LIMIT ${take}`);
+      return records.map(({ amount, ...record }) => ({ ...record, amountVnd: Number(amount) }));
+    });
+  }
+  async servicePrice(code: string) {
+    const service = await this.db.extraService.findFirst({ where: { code, isActive: true }, select: { code: true, name: true, nameVi: true, priceVnd: true, unit: true } });
+    if (!service) throw new NotFoundException('Service unavailable.');
+    return service;
   }
   async recordPayment(code: string, dto: ManualPaymentDto, actorId: string) {
     const b = await this.getBooking(code);
@@ -196,6 +229,9 @@ export class FinanceService {
       const service = await tx.extraService.findUnique({ where: { code: dto.serviceCode } });
       if (!service || !service.isActive)
         throw new NotFoundException('Service unavailable.');
+      if (dto.expectedUnitPriceVnd !== undefined && dto.expectedUnitPriceVnd !== service.priceVnd) throw new ConflictException('Service price changed. Review the latest price.');
+      if (dto.expectedDueVnd !== undefined && current.totalVnd !== dto.expectedDueVnd) throw new ConflictException('Folio changed. Review the latest balance.');
+      if (dto.expectedNetReceivedVnd !== undefined && this.sums(await tx.paymentTransaction.findMany({ where: { bookingId: current.id } })).netReceived !== dto.expectedNetReceivedVnd) throw new ConflictException('Folio changed. Review the latest balance.');
       const amount = service.priceVnd * dto.quantity;
       assertVnd(amount);
       assertVnd(current.totalVnd + amount);

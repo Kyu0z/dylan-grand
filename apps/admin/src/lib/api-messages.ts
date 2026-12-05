@@ -1,6 +1,13 @@
 // Stable server messages are translated at render time, so existing toasts react
 // to language changes. Unknown future messages stay readable in their original language.
 const viMessages: Record<string, string> = {
+  "Unable to verify VNPAY payment. No payment status was changed.": "Chưa xác minh được thanh toán VNPAY. Trạng thái thanh toán không bị thay đổi bởi yêu cầu này.",
+  "Service price changed. Review the latest price.": "Giá dịch vụ đã thay đổi. Vui lòng kiểm tra giá mới nhất.",
+  "Folio changed. Review the latest balance.": "Công nợ đã thay đổi. Vui lòng kiểm tra số dư mới nhất.",
+  "Refund request not found.": "Không tìm thấy yêu cầu hoàn tiền.",
+  "Invalid payment filter.": "Bộ lọc thanh toán không hợp lệ.",
+  "Invalid refund filter.": "Bộ lọc hoàn tiền không hợp lệ.",
+  "Invalid search.": "Từ khóa tìm kiếm không hợp lệ.",
   "Select a valid initial payment and accept the booking terms.": "Chọn khoản thanh toán ban đầu hợp lệ và xác nhận điều khoản đặt phòng.",
   "Initial payment requires a positive amount.": "Khoản thanh toán ban đầu phải lớn hơn 0.",
   "Initial payment terms require review.": "Cần kiểm tra điều khoản thanh toán ban đầu.",

@@ -1,3 +1,4 @@
+import { GuestContact } from '../components/guest-contact';
 import { FrontDeskIcon, checkoutDeadline, isDepartureOverdue } from './front-desk-visuals';
 import { useBookingStale, usePeerList } from '../lib/realtime';
 import { useRef, useState, type ReactNode } from 'react';
@@ -91,7 +92,7 @@ export function FrontDeskDetail({ booking: r, tab, clock, actionsDisabled = fals
   const initialPaid = num(policy.payNowVnd);
   const expectedInitial = initialPaid || num(r.paidVnd);
   return <div className="fd-detail-stack">
-    <div className="fd-detail-heading"><div><small>{tr('SELECTED RESERVATION', 'ĐẶT PHÒNG ĐANG CHỌN')}</small><h2>{str(obj(r.guest).name)}</h2><p>{str(r.code)} · {tr('Room', 'Phòng')} {str(obj(r.room).number)} · {str(obj(r.roomType)[vi ? 'nameVi' : 'nameEn'])}</p><p className="fd-accent">{t(plan(r))} · {t(choiceText(r))}</p></div>
+    <div className="fd-detail-heading"><div><small>{tr('SELECTED RESERVATION', 'ĐẶT PHÒNG ĐANG CHỌN')}</small><h2>{str(obj(r.guest).name)}</h2><GuestContact phone={obj(r.guest).phone} email={obj(r.guest).email} /><p>{str(r.code)} · {tr('Room', 'Phòng')} {str(obj(r.room).number)} · {str(obj(r.roomType)[vi ? 'nameVi' : 'nameEn'])}</p><p className="fd-accent">{t(plan(r))} · {t(choiceText(r))}</p></div>
       <div className="fd-primary-action">{expired && noShow ? action('no-show', L('Mark no-show', 'Xác nhận không đến'), 'danger') : expired ? null : confirmed && tab === 'arrivals' ? action('check-in', L('Check in', 'Nhận phòng'), 'primary', !canCheckIn) : confirmed ? action('arrival', L('Arrival update', 'Cập nhật giờ đến'), 'primary') : inHouse && tab === 'departures' ? checkout : inHouse ? action('extend', L('Extend stay', 'Gia hạn lưu trú'), 'primary') : null}</div>
     </div>
     {!expired && <div className="fd-secondary-actions">

@@ -1,3 +1,6 @@
+import { PaymentWorkspace } from './payment-workspace';
+import { PaymentFolioDialog } from './payment-folio-dialogs';
+import { GuestContact } from '../components/guest-contact';
 import { ReservationWorkspace } from './reservation-workspace';
 import { folioAvailability } from '../lib/folio-availability';
 import { FolioAction, FolioSection } from './payment-folio';
@@ -472,30 +475,24 @@ function FrontDesk() {
 function Payments() {
   const { user } = useAdminAuth();
   const canManage = user?.role === 'ADMIN' || user?.role === 'MANAGER';
-  const online = usePagedData(canManage ? '/admin/payments/online-orders' : null);
-  const [paymentTarget, setPaymentTarget] = useState(() => ({ section: routeQuery('section'), kind: routeQuery('kind'), method: routeQuery('method'), from: routeQuery('from'), to: routeQuery('to'), review: routeQuery('review') }));
-  const refundRequests = usePagedData(canManage ? '/admin/payments/online-refunds' : null, { review: paymentTarget.review });
-  const ledger = usePagedData('/admin/payments', { kind: paymentTarget.kind, method: paymentTarget.method, from: paymentTarget.from, to: paymentTarget.to });
-  useEffect(() => { const handler = () => setPaymentTarget({ section: routeQuery('section'), kind: routeQuery('kind'), method: routeQuery('method'), from: routeQuery('from'), to: routeQuery('to'), review: routeQuery('review') }); window.addEventListener('dgh:route-target', handler); return () => window.removeEventListener('dgh:route-target', handler); }, []);
-  useEffect(() => { if (!['ledger', 'refunds'].includes(paymentTarget.section) || ledger.loading || (canManage && refundRequests.loading)) return; const frame = requestAnimationFrame(() => document.getElementById(`payment-${paymentTarget.section}`)?.scrollIntoView({ block: 'start' })); return () => cancelAnimationFrame(frame); }, [paymentTarget.section, ledger.loading, refundRequests.loading, canManage]);
+  const [folioDialog, setFolioDialog] = useState<'service' | 'adjust' | null>(null);
+  const folioAnchor = useRef<HTMLDivElement>(null);
   const [code, setCode] = useState(() => new URLSearchParams(window.location.search).get('reservation') ?? '');
   useEffect(() => { const fn = () => setCode(new URLSearchParams(window.location.search).get('reservation') ?? ''); window.addEventListener('dgh:route-target', fn); return () => window.removeEventListener('dgh:route-target', fn); }, []);
   const [optionsRevision, setOptionsRevision] = useState(0);
   const folio = useData<Row>(code ? `/admin/payments/reservations/${pathId(code)}/folio` : null);
   const o = useOps(() => {
-    ledger.reload();
-    online.reload();
-    refundRequests.reload();
     folio.reload();
     setOptionsRevision(value => value + 1);
   });
-  const peers = useBookingPresence(o.actionState?.bookingCode || code, o.actionState?.presenceOperation ?? 'viewing');
+  const peers = useBookingPresence(o.actionState?.bookingCode || code, folioDialog ? 'payment' : o.actionState?.presenceOperation ?? 'viewing');
   const b = folio.data;
   const availability = b ? folioAvailability(b, folio.refreshing, folio.refreshFailed) : null;
+  const refundLimit = Math.max(0, Math.min(2000000000, typeof b?.refundLimitVnd === 'number' ? b.refundLimitVnd : -num(b?.balanceVnd)));
   const base = `/admin/payments/reservations/${pathId(code)}`;
   const serviceBase = '/admin/promotions';
   const payment = (refund: boolean) => o.action(refund ? L('Record refund', 'Ghi nhận hoàn tiền') : L('Record payment', 'Ghi nhận thu tiền'), `${base}/${refund ? 'manual-refund' : 'manual-payment'}`, 'POST', [
-    { ...amountField, max: !refund && num(b?.initialPaymentShortfallVnd) > 0 ? num(b?.initialPaymentShortfallVnd) : amountField.max, initial: !refund && num(b?.initialPaymentShortfallVnd) > 0 ? num(b?.initialPaymentShortfallVnd) : Math.abs(num(b?.balanceVnd)) },
+    { ...amountField, max: refund ? refundLimit : num(b?.initialPaymentShortfallVnd) > 0 ? num(b?.initialPaymentShortfallVnd) : amountField.max, initial: refund ? refundLimit : !refund && num(b?.initialPaymentShortfallVnd) > 0 ? num(b?.initialPaymentShortfallVnd) : Math.abs(num(b?.balanceVnd)) },
     field('method', 'Method', 'Phương thức', { kind: 'select', choices: options(['CASH', 'BANK_TRANSFER']), initial: 'CASH' }),
     field('reference', 'Bank reference (required for transfer)', 'Mã giao dịch (bắt buộc khi chuyển khoản)', { required: false, maxLength: 120 }),
     field('note', 'Note', 'Ghi chú', { required: false, maxLength: 300 }),
@@ -509,20 +506,17 @@ function Payments() {
     ...(refund ? { externallyCompleted: true } : {})
   }), L('Records a real external cash/bank transaction; does not transfer money.', 'Chỉ ghi nhận giao dịch tiền mặt/chuyển khoản thực tế, không chuyển tiền.'));
   return <Frame path="/payments" reload={() => {
-    ledger.reload();
-    online.reload();
-    refundRequests.reload();
     folio.reload();
     setOptionsRevision(value => value + 1);
   }}>
     {!!peers.length && <div className="fd-presence"><Icon name="users" />{o.t(L('Staff also viewing / editing', 'Nhân viên đang cùng xem / thao tác'))}: {peers.map(peer => peer.name).join(', ')}</div>}
-    <Card className="reservation-folio" title={o.t(L('Reservation folio', 'Công nợ đặt phòng'))}>
-      <RemoteSelect source="reservations" refreshKey={optionsRevision} label={o.t(L('Reservation', 'Đặt phòng'))} value={code} onChange={e => setCode(e.target.value)} />
+    <div ref={folioAnchor} style={{ scrollMarginTop: 100 }}><Card className="reservation-folio" title={o.t(L('Reservation folio', 'Công nợ đặt phòng'))}>
+      <RemoteSelect source="reservations" refreshKey={optionsRevision} label={o.t(L('Reservation', 'Đặt phòng'))} value={code} onChange={e => { setFolioDialog(null); setCode(e.target.value); }} />
       {code && <DataState {...folio} shape="folio">
         {b && availability && <div className="folio-editorial">
           <div className="folio-booking-context">
             <Icon name="clipboard" size={18} />
-            <strong>{str(b.code) || code}</strong>
+            <div className="folio-context-identity"><strong>{str(obj(b.guest).name) || str(b.code) || code}</strong><GuestContact phone={obj(b.guest).phone} email={obj(b.guest).email} /><small>{str(b.code) || code}{str(obj(b.room).number) && ` · ${o.t(L('Room', 'Phòng'))} ${str(obj(b.room).number)}`}</small></div>
             <Badge tone={b.bookingStatus === 'CHECKED_IN' ? 'success' : 'neutral'}><StatusValue value={b.bookingStatus} /></Badge>
           </div>
           <div className="metric-grid three folio-metrics">
@@ -531,14 +525,15 @@ function Payments() {
             <Metric className={`folio-metric folio-balance ${availability.balance < 0 ? 'is-refund' : availability.balance === 0 ? 'is-settled' : 'is-due'}`} icon="wallet" label={o.t(availability.balance < 0 ? L('To refund', 'Cần hoàn') : availability.balance === 0 ? L('Zero balance', 'Số dư bằng 0') : L('Balance', 'Còn phải thu'))} value={<Cash value={Math.abs(availability.balance)} />} delta={o.t(availability.balance === 0 ? L('No outstanding balance', 'Không còn công nợ') : availability.balance < 0 ? L('Credit balance · review refund eligibility', 'Số dư thừa · kiểm tra điều kiện hoàn') : L('Outstanding balance', 'Số dư hiện tại'))} />
           </div>
           {folio.refreshFailed && <div className="folio-refresh-warning" role="alert"><Icon name="info" size={16} /><span>{o.t(L('Unable to refresh. Review the latest folio before recording a transaction.', 'Không thể đồng bộ. Kiểm tra công nợ mới nhất trước khi ghi giao dịch.'))}</span><Button variant="secondary" onClick={folio.reload}>{o.t(L('Retry', 'Thử lại'))}</Button></div>}
+          {canManage && availability.balance < 0 && refundLimit < -availability.balance && <div className="finance-warning"><Icon name="info" size={16} />{o.t(L('Part or all of the credit balance cannot be refunded through the current workflow. Review the original payment sources and any unresolved refund requests.', 'Một phần hoặc toàn bộ số dư cần hoàn chưa thể xử lý qua luồng hiện tại. Kiểm tra nguồn thanh toán gốc và yêu cầu hoàn chưa xác định.'))}</div>}
           <FolioSection title={L('Folio actions', 'Thao tác công nợ')} icon="wallet">
             <div className="folio-actions">
               <FolioAction tone="pay" icon="wallet" reason={availability.payment} label={L('Record payment', 'Ghi nhận thu tiền')} onClick={() => payment(false)} />
               {o.manager && num(b.balanceVnd) < 0 && !b.paymentOrder && <FolioAction tone="refund" icon="refund" reason={availability.refund} label={L('Record refund', 'Ghi nhận hoàn tiền')} onClick={() => payment(true)} />}
-              {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'VNPAY' && <FolioAction tone="refund" icon="refund" reason={availability.refund} label={L('Approve VNPAY refund', 'Duyệt hoàn tiền VNPAY')} onClick={() => o.action(L('Approve sandbox refund', 'Duyệt hoàn tiền Sandbox'), `${base}/vnpay-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Unknown results must be reconciled before retrying.', 'Kết quả chưa rõ cần đối soát trước khi thử lại.'))} />}
-              {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'MOCK' && <FolioAction tone="refund" icon="refund" reason={availability.refund} label={L('Approve mock refund', 'Duyệt hoàn tiền giả lập')} onClick={() => o.action(L('Approve test refund', 'Duyệt hoàn tiền thử nghiệm'), `${base}/mock-refund`, 'POST', [{ ...amountField, initial: Math.abs(num(b.balanceVnd)) }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Development only. No real money is transferred.', 'Chỉ kiểm thử. Không chuyển tiền thật.'))} />}
-              {o.manager && <FolioAction tone="adjust" icon="sliders" reason={availability.mutation} label={L('Adjust folio', 'Điều chỉnh công nợ')} onClick={() => o.action(L('Adjust folio', 'Điều chỉnh công nợ'), `${base}/adjustments`, 'POST', [{ ...amountField, min: -2000000000 }, reason], (v, id) => ({ amountVnd: Number(v.amountVnd), reason: v.reason, idempotencyKey: id }))} />}
-              <FolioAction tone="service" icon="package-plus" reason={availability.mutation} label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => o.action(L('Order extra service', 'Đặt dịch vụ'), `${serviceBase}/reservations/${pathId(code)}/services`, 'POST', [field('serviceCode', 'Service', 'Dịch vụ', { kind: 'select', optionSource: 'services' }), field('quantity', 'Quantity', 'Số lượng', { kind: 'number', min: 1, max: 30, initial: 1 })], (v, id) => ({ serviceCode: v.serviceCode, quantity: Number(v.quantity), clientRequestId: id }))} />
+              {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'VNPAY' && <FolioAction tone="refund" icon="refund" reason={availability.refund} label={L('Approve VNPAY refund', 'Duyệt hoàn tiền VNPAY')} onClick={() => o.action(L('Approve sandbox refund', 'Duyệt hoàn tiền Sandbox'), `${base}/vnpay-refund`, 'POST', [{ ...amountField, max: refundLimit, initial: refundLimit }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Unknown results must be reconciled before retrying.', 'Kết quả chưa rõ cần đối soát trước khi thử lại.'))} />}
+              {o.manager && num(b.balanceVnd) < 0 && obj(b.paymentOrder).provider === 'MOCK' && <FolioAction tone="refund" icon="refund" reason={availability.refund} label={L('Approve mock refund', 'Duyệt hoàn tiền giả lập')} onClick={() => o.action(L('Approve test refund', 'Duyệt hoàn tiền thử nghiệm'), `${base}/mock-refund`, 'POST', [{ ...amountField, max: refundLimit, initial: refundLimit }], (v, id) => ({ amountVnd: Number(v.amountVnd), idempotencyKey: id }), L('Development only. No real money is transferred.', 'Chỉ kiểm thử. Không chuyển tiền thật.'))} />}
+              {o.manager && <FolioAction tone="adjust" icon="sliders" reason={availability.mutation ?? (b.refundInProgress === true ? L('Existing refund requires reconciliation.', 'Yêu cầu hoàn tiền trước đó cần đối soát.') : undefined)} label={L('Adjust folio', 'Điều chỉnh công nợ')} onClick={() => setFolioDialog('adjust')} />}
+              <FolioAction tone="service" icon="package-plus" reason={availability.mutation} label={L('Add extra service', 'Thêm dịch vụ')} onClick={() => setFolioDialog('service')} />
             </div>
           </FolioSection>
           <FolioSection title={L('Extra services', 'Dịch vụ phát sinh')} icon="sparkles" count={rows(b.services).length}>
@@ -553,26 +548,14 @@ function Payments() {
             ]} />
           </FolioSection>
           <FolioSection title={L('Folio adjustment history', 'Lịch sử điều chỉnh công nợ')} icon="sliders" count={rows(b.adjustments).length}>
-            <Table resetKey={code} data={rows(b.adjustments)} columns={[cashCol('amountVnd', 'Adjustment', 'Điều chỉnh'), col('reason', 'Reason', 'Lý do'), dateCol('createdAt', 'Date', 'Ngày')]} />
+            <Table resetKey={code} data={rows(b.adjustments)} columns={[col('amountVnd', 'Adjustment', 'Điều chỉnh', r => <strong className={num(r.amountVnd) < 0 ? 'finance-positive' : 'finance-gold'}>{num(r.amountVnd) > 0 ? '+' : ''}<Cash value={r.amountVnd} /></strong>), col('reason', 'Reason', 'Lý do'), dateCol('createdAt', 'Date', 'Ngày')]} />
           </FolioSection>
         </div>}
       </DataState>}
     </Card>
-    {canManage && <DataState {...online}><Card title={o.t(L('Online payment orders', 'Lệnh thanh toán trực tuyến'))}><Table pinnedFirst data={online.items} pagination={online.pagination} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(r.booking).code)), col('provider', 'Provider', 'Nhà cung cấp'), col('environment', 'Environment', 'Môi trường'), col('channel', 'Channel', 'Kênh'), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('transactionRef', 'Transaction', 'Mã giao dịch'), dateTimeCol('expiresAt', 'Expiry', 'Hết hạn'), col('action', 'Actions', 'Thao tác', r => r.provider === 'VNPAY' && <Act label={L('Reconcile', 'Đối soát')} onClick={() => o.action(L('Query VNPAY payment', 'Truy vấn thanh toán VNPAY'), `/admin/payments/online-orders/${pathId(r.id)}/reconcile`, 'POST', [], undefined, L('Query the provider; confirm only a verified successful transaction.', 'Truy vấn nhà cung cấp; chỉ xác nhận giao dịch thành công đã xác minh.'))} />)]} /></Card></DataState>}
-    {canManage && <div id="payment-refunds" style={{ scrollMarginTop: 100 }}><DataState {...refundRequests}><Card title={o.t(L('Online refund requests', 'Yêu cầu hoàn tiền trực tuyến'))}><Table pinnedFirst data={refundRequests.items} pagination={refundRequests.pagination} columns={[col('booking', 'Reservation', 'Đặt phòng', r => str(obj(obj(r.paymentOrder).booking).code)), cashCol('amountVnd', 'Amount', 'Số tiền'), statusCol('status', 'Status', 'Trạng thái'), col('providerRef', 'Reference', 'Mã giao dịch'), dateTimeCol('createdAt', 'Date', 'Ngày')]} />{paymentTarget.review && <Button variant="secondary" onClick={() => setPaymentTarget(v => ({ ...v, review: '' }))}>{o.t(L('Show all refund requests', 'Hiện tất cả yêu cầu hoàn tiền'))}</Button>}</Card></DataState></div>}
-    <div id="payment-ledger" style={{ scrollMarginTop: 100 }}><DataState {...ledger}>
-      <Card title={o.t(L('Transaction ledger', 'Sổ giao dịch'))}>
-        {(paymentTarget.kind || paymentTarget.method || paymentTarget.from || paymentTarget.to) && <div className="table-toolbar"><span>{o.t(L('Filtered transactions', 'Giao dịch đã lọc'))}: {[paymentTarget.kind, paymentTarget.method, paymentTarget.from, paymentTarget.to].filter(Boolean).join(' · ')}</span><Button variant="secondary" onClick={() => setPaymentTarget(v => ({ ...v, kind: '', method: '', from: '', to: '' }))}>{o.t(L('Clear filter', 'Bỏ lọc'))}</Button></div>}
-        <Table pinnedFirst data={ledger.items} pagination={ledger.pagination} columns={[
-          col('booking', 'Reservation', 'Đặt phòng', r => str(obj(r.booking).code)),
-          statusCol('kind', 'Kind', 'Loại'),
-          statusCol('method', 'Method', 'Phương thức'),
-          cashCol('amountVnd', 'Amount', 'Số tiền'),
-          col('reference', 'Reference', 'Mã giao dịch'),
-          dateCol('createdAt', 'Date', 'Ngày')
-        ]} />
-      </Card>
-    </DataState></div>
+    </div>
+    <PaymentWorkspace manager={canManage} refreshKey={optionsRevision} onSelect={next => { setCode(next); setOptionsRevision(value => value + 1); folioAnchor.current?.scrollIntoView({ block: 'start' }); }} onChanged={() => { folio.reload(); setOptionsRevision(value => value + 1); }} />
+    {folioDialog && b && <PaymentFolioDialog key={`${code}:${folioDialog}`} kind={folioDialog} booking={b} onClose={() => { setFolioDialog(null); folio.reload(); }} onDone={() => { setFolioDialog(null); folio.reload(); setOptionsRevision(value => value + 1); }} />}
     {o.dialog}
   </Frame>;
 }

@@ -102,7 +102,7 @@ export function relevant(path: string, event: AdminEvent) {
   const scopes = ['booking', 'payment', 'service', 'room', 'catalog'];
   if (route.startsWith('/admin/front-desk')) return scopes.includes(event.scope) || event.scope === 'guest';
   if (route.startsWith('/admin/reservations')) return scopes.includes(event.scope) || event.scope === 'guest';
-  if (route.startsWith('/admin/payments')) return ['booking', 'payment', 'service'].includes(event.scope);
+  if (route.startsWith('/admin/payments')) return ['booking', 'payment', 'service', 'guest', 'catalog'].includes(event.scope);
   if (route.startsWith('/admin/housekeeping')) return ['room', 'booking'].includes(event.scope);
   if (route.startsWith('/admin/inventory') || route.startsWith('/admin/dashboard')) return scopes.includes(event.scope);
   if (route.startsWith('/admin/reports')) return scopes.includes(event.scope) || event.scope === 'guest';

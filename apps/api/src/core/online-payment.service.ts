@@ -98,22 +98,28 @@ export class OnlinePaymentService {
       return false;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
-  orders(page?: PageRequest) {
-    const query = { select: { id: true, booking: { select: { code: true } }, provider: true, channel: true, environment: true, amountVnd: true, status: true, transactionRef: true, expiresAt: true, createdAt: true }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+  orders(page?: PageRequest, filters: { search?: string; status?: string } = {}) {
+    const search = filters.search?.trim() ?? '';
+    if (search.length > 120 || filters.status && !['PENDING', 'SUCCEEDED', 'EXPIRED', 'CANCELLED', 'REVIEW_REQUIRED', 'FAILED'].includes(filters.status)) throw new BadRequestException('Invalid payment filter.');
+    const contains = { contains: search, mode: 'insensitive' as const };
+    const where: Prisma.PaymentOrderWhereInput = { ...(filters.status ? { status: filters.status } : {}), ...(search ? { OR: [{ booking: { code: contains } }, { transactionRef: contains }, { id: contains }] } : {}) };
+    const query = { where, select: { id: true, booking: { select: { code: true } }, provider: true, channel: true, environment: true, amountVnd: true, status: true, transactionRef: true, expiresAt: true, createdAt: true }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
     if (!page) return this.db.paymentOrder.findMany({ ...query, take: 200 });
-    return paginate(page, () => this.db.paymentOrder.count(), (skip, take) => this.db.paymentOrder.findMany({ ...query, skip, take }));
+    return paginate(page, () => this.db.paymentOrder.count({ where }), (skip, take) => this.db.paymentOrder.findMany({ ...query, skip, take }));
   }
   async reconcile(id: string, actorId: string) {
     const order = await this.db.paymentOrder.findUnique({ where: { id } });
     const config = gatewayConfig();
     if (!order || config?.provider !== 'VNPAY' || order.provider !== 'VNPAY' || order.merchant !== config.merchant || order.environment !== config.environment) throw new NotFoundException('VNPAY order is not available.');
-    const response = await vnpayTransaction(config, order, randomBytes(16).toString('hex'));
+    let response: Record<string, unknown>;
+    try { response = await vnpayTransaction(config, order, randomBytes(16).toString('hex')); }
+    catch { throw new ServiceUnavailableException('Unable to verify VNPAY payment. No payment status was changed.'); }
     if (String(response.vnp_ResponseCode) === '00' && String(response.vnp_TransactionStatus) === '00' && String(response.vnp_TransactionType) === '01') {
       if (Number(response.vnp_Amount) !== order.amountVnd * 100 || !/^\d{1,15}$/.test(String(response.vnp_TransactionNo))) throw new ConflictException('VNPAY query payment identity mismatch.');
       await this.settle(id, 'VNPAY', config.merchant, order.amountVnd, String(response.vnp_TransactionNo));
     }
     await this.db.auditLog.create({ data: { actorId, operation: 'VNPAY_RECONCILIATION', entity: 'Booking', entityId: order.bookingId, detail: { orderId: id, responseCode: String(response.vnp_ResponseCode), transactionStatus: String(response.vnp_TransactionStatus) } } });
-    return { responseCode: String(response.vnp_ResponseCode), transactionStatus: String(response.vnp_TransactionStatus) };
+    return { responseCode: String(response.vnp_ResponseCode), transactionStatus: String(response.vnp_TransactionStatus), order: await this.db.paymentOrder.findUnique({ where: { id }, select: { status: true, transactionRef: true } }) };
   }
   async vnpayRefund(code: string, amountVnd: number, key: string, actorId: string) {
     const config = gatewayConfig();
@@ -156,11 +162,17 @@ export class OnlinePaymentService {
       return { status, id: reserved.request.id };
     });
   }
-  refunds(page?: PageRequest, review = false) {
-    const where = review ? { status: { in: ['PROCESSING', 'REVIEW_REQUIRED'] } } : {};
-    const query = { where, include: { paymentOrder: { select: { booking: { select: { code: true } }, provider: true } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+  refunds(page?: PageRequest, review = false, status?: string) {
+    if (status && !['PROCESSING', 'REVIEW_REQUIRED', 'SUCCEEDED', 'FAILED'].includes(status)) throw new BadRequestException('Invalid refund filter.');
+    const where: Prisma.OnlineRefundRequestWhereInput = status ? { status } : review ? { status: { in: ['PROCESSING', 'REVIEW_REQUIRED'] } } : {};
+    const query = { where, select: { id: true, amountVnd: true, status: true, providerRef: true, actorId: true, createdAt: true, updatedAt: true, paymentOrder: { select: { id: true, booking: { select: { code: true } }, provider: true, environment: true, transactionRef: true } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
     if (!page) return this.db.onlineRefundRequest.findMany({ ...query, take: 200 });
     return paginate(page, () => this.db.onlineRefundRequest.count({ where }), (skip, take) => this.db.onlineRefundRequest.findMany({ ...query, skip, take }));
+  }
+  async refundDetails(id: string) {
+    const request = await this.db.onlineRefundRequest.findUnique({ where: { id }, select: { id: true, amountVnd: true, status: true, providerRef: true, actorId: true, createdAt: true, updatedAt: true, paymentOrder: { select: { id: true, booking: { select: { code: true } }, transactionRef: true, provider: true, environment: true } } } });
+    if (!request) throw new NotFoundException('Refund request not found.');
+    return request;
   }
   async mockRefund(code: string, amountVnd: number, key: string, actorId: string) {
     if (gatewayConfig()?.provider !== 'MOCK') throw new NotFoundException();
