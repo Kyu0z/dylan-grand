@@ -1,3 +1,4 @@
+import { GuestWorkspace } from './guest-workspace';
 import { PaymentWorkspace } from './payment-workspace';
 import { PaymentFolioDialog } from './payment-folio-dialogs';
 import { GuestContact } from '../components/guest-contact';
@@ -515,7 +516,6 @@ function Payments() {
       {code && <DataState {...folio} shape="folio">
         {b && availability && <div className="folio-editorial">
           <div className="folio-booking-context">
-            <Icon name="clipboard" size={18} />
             <div className="folio-context-identity"><strong>{str(obj(b.guest).name) || str(b.code) || code}</strong><GuestContact phone={obj(b.guest).phone} email={obj(b.guest).email} /><small>{str(b.code) || code}{str(obj(b.room).number) && ` · ${o.t(L('Room', 'Phòng'))} ${str(obj(b.room).number)}`}</small></div>
             <Badge tone={b.bookingStatus === 'CHECKED_IN' ? 'success' : 'neutral'}><StatusValue value={b.bookingStatus} /></Badge>
           </div>
@@ -588,42 +588,7 @@ function Housekeeping() {
   </Frame>;
 }
 function Guests() {
-  const [query, setQuery] = useState('');
-  const debouncedSearch = useDebouncedText(query);
-  const d = usePagedData('/admin/guests', { search: debouncedSearch });
-  const reviews = usePagedData('/admin/guests/reviews');
-  const o = useOps(() => {
-    d.reload();
-    reviews.reload();
-  });
-  return <Frame path="/guests" reload={() => {
-    d.reload();
-    reviews.reload();
-  }}>
-    <Card title={o.t(L('Guest directory', 'Danh sách khách'))}>
-      <SearchBox value={query} onChange={setQuery} placeholder={o.t(L('Find guest', 'Tìm khách'))} />
-      <DataState {...d}><Table pinnedFirst data={d.items} pagination={d.pagination} columns={[
-        col('name', 'Name', 'Họ tên'),
-        col('email', 'Email', 'Email'),
-        col('phone', 'Phone', 'Điện thoại'),
-        col('stays', 'Completed stays', 'Lượt lưu trú hoàn tất'),
-        col('bookings', 'Reservations', 'Đặt phòng', r => rows(r.bookings).map(b => str(b.code)).join(', '))
-      ]} /></DataState>
-    </Card>
-    <DataState {...reviews}>
-      <Card title={o.t(L('Verified stay reviews', 'Đánh giá lưu trú xác thực'))}>
-        <Table pinnedFirst data={reviews.items} pagination={reviews.pagination} columns={[
-          col('guest', 'Guest', 'Khách', r => str(obj(obj(r.booking).guest).name)),
-          col('stars', 'Stars', 'Sao'),
-          col('comment', 'Review', 'Đánh giá'),
-          col('response', 'Response', 'Phản hồi'),
-          col('isVisible', 'Visible', 'Hiển thị', r => o.t(r.isVisible ? L('Yes', 'Có') : L('No', 'Không'))),
-          ...(o.manager ? [col('actions', 'Actions', 'Thao tác', r => <Act label={L('Moderate', 'Duyệt / phản hồi')} onClick={() => o.action(L('Moderate review', 'Duyệt đánh giá'), `/admin/guests/reviews/${pathId(r.id)}`, 'PATCH', [field('response', 'Response', 'Phản hồi', { kind: 'textarea', initial: str(r.response), maxLength: 2000, required: false }), field('isVisible', 'Publish review', 'Công khai đánh giá', { kind: 'check', required: false, initial: Boolean(r.isVisible) })], v => ({ response: v.response, isVisible: v.isVisible }))} />)] : [])
-        ]} />
-      </Card>
-    </DataState>
-    {o.dialog}
-  </Frame>;
+  return <GuestWorkspace />;
 }
 function Promotions() {
   const d = useData<Row>('/admin/promotions');

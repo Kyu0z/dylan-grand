@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsUrl, ValidateNested, Equals, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsUrl, ValidateNested, ValidateIf, Equals, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 function optionalCode(value: unknown, uppercase: boolean): unknown {
   if (typeof value !== 'string')
@@ -612,13 +612,16 @@ export class ReviewDto {
   lookupToken?: string;
 }
 export class ReviewResponseDto {
-  @ApiProperty({ example: 'Thank you for staying with us.' })
+  @ApiPropertyOptional({ example: 'Thank you for staying with us.' })
+  @ValidateIf((_object, value) => value !== undefined)
   @IsString()
   @MaxLength(2000)
-  response!: string;
-  @ApiProperty()
+  response?: string;
+
+  @ApiPropertyOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
-  isVisible!: boolean;
+  isVisible?: boolean;
 }
 export class ReportQueryDto {
   @ApiPropertyOptional({ example: '2026-12-01' })

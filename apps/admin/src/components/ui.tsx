@@ -10,6 +10,10 @@ import { IMAGE_ACCEPT, readImageFile } from '../lib/image-upload';
 import { useLocale } from '../lib/locale';
 import { L, formatMoney } from '../lib/domain';
 const paths: Record<string, ReactNode> = {
+  eye: <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></>,
+  'eye-off': <><path d="M3 3l18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M9.9 5.2A11 11 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-3.2 3.8M6.4 6.4C3.6 8.3 2 12 2 12s3.6 7 10 7a10 10 0 0 0 4.3-1" /></>,
+  message: <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l2-4a8.5 8.5 0 1 1 15-4.5Z M8 11h8m-8 4h5" />,
+
   receipt: <path d="M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2Z M9 9h6m-6 4h6" />,
   sliders: <><path d="M3 6h18M3 12h18M3 18h18" /><path d="M8 3v6m8 0v6m-6 0v6" strokeWidth="2.5" /></>,
   'package-plus': <><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M12 7v10M7 12h10" /></>,

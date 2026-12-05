@@ -357,10 +357,49 @@ export class FinanceService {
     const rows = await this.db.review.findMany({ where: { isVisible: true }, select: { id: true, stars: true, comment: true, response: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 100 });
     return rows;
   }
-  reviews(page?: PageRequest) {
-    const query = { include: { booking: { select: { code: true, guest: { select: { name: true } } } } }, orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }] };
+  async guestDetail(id: string) {
+    const guest = await this.db.guest.findUnique({
+      where: { id },
+      select: {
+        id: true, name: true, email: true, phone: true, createdAt: true,
+        bookings: {
+          orderBy: [{ checkIn: 'desc' }, { id: 'desc' }],
+          select: {
+            code: true, status: true, totalVnd: true, checkIn: true, checkOut: true,
+            createdAt: true, checkedInAt: true, checkedOutAt: true,
+            room: { select: { number: true } },
+            roomType: { select: { nameEn: true, nameVi: true } },
+            review: { select: { id: true, stars: true, createdAt: true } },
+          },
+        },
+      },
+    });
+    if (!guest) throw new NotFoundException('Guest not found.');
+    return guest;
+  }
+  async reviews(page?: PageRequest, guestId = '', status = '', stars = '') {
+    const where: Prisma.ReviewWhereInput = {};
+    if (guestId) where.booking = { guestId };
+    if (status === 'visible') where.isVisible = true;
+    else if (status === 'hidden') where.isVisible = false;
+    else if (status === 'awaiting') where.OR = [{ response: null }, { response: '' }];
+    else if (status === 'responded') where.AND = [{ response: { not: null } }, { response: { not: '' } }];
+    else if (status) throw new BadRequestException('Invalid review status.');
+    if (stars) {
+      if (!/^[1-5]$/.test(stars)) throw new BadRequestException('Invalid review rating.');
+      where.stars = Number(stars);
+    }
+    const query = {
+      where,
+      include: { booking: { select: { code: true, guest: { select: { id: true, name: true } }, roomType: { select: { nameEn: true, nameVi: true } } } } },
+      orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+    };
     if (!page) return this.db.review.findMany(query);
-    return paginate(page, () => this.db.review.count(), (skip, take) => this.db.review.findMany({ ...query, skip, take }));
+    const [result, summary] = await Promise.all([
+      paginate(page, () => this.db.review.count({ where }), (skip, take) => this.db.review.findMany({ ...query, skip, take })),
+      this.db.review.aggregate({ where: guestId ? { booking: { guestId } } : {}, _avg: { stars: true }, _count: { _all: true } }),
+    ]);
+    return { ...result, counts: { averageRating: summary._avg.stars ?? 0, ratingCount: summary._count._all } };
   }
   async review(code: string, dto: ReviewDto, customerId?: string) {
     const b = await this.db.booking.findUnique({ where: { code } });
@@ -374,10 +413,11 @@ export class FinanceService {
     return this.db.review.create({ data: { bookingId: b.id, stars: dto.stars, comment: dto.comment.trim() } });
   }
   async reviewResponse(id: string, dto: ReviewResponseDto, actorId: string) {
+    if (dto.response === undefined && dto.isVisible === undefined) throw new BadRequestException('No review changes supplied.');
     const r = await this.db.review.findUnique({ where: { id } });
     if (!r)
       throw new NotFoundException('Review not found.');
-    const updated = await this.db.review.update({ where: { id }, data: { response: dto.response, isVisible: dto.isVisible } });
+    const updated = await this.db.review.update({ where: { id }, data: { ...(dto.response !== undefined ? { response: dto.response.trim() } : {}), ...(dto.isVisible !== undefined ? { isVisible: dto.isVisible } : {}) } });
     await this.db.auditLog.create({ data: { actorId, operation: 'RESPOND_REVIEW', entity: 'Review', entityId: id } });
     return updated;
   }
