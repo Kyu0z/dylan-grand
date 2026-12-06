@@ -1,3 +1,4 @@
+import { InventoryDateCockpit } from './inventory-date-cockpit';
 import { GuestWorkspace } from './guest-workspace';
 import { PaymentWorkspace } from './payment-workspace';
 import { PaymentFolioDialog } from './payment-folio-dialogs';
@@ -217,18 +218,14 @@ function Inventory() {
   ])}>
     {o.t(L('Maintenance block', 'Chặn bảo trì'))}
   </Button>}>
-    <Card>
-      <div className="table-toolbar">
-        <Button variant="secondary" onClick={() => setFrom(plusDays(from, -length))}>←</Button>
-        <TextInput type="date" value={from} onChange={e => {
-          if (e.target.value)
-            setFrom(e.target.value);
-        }} />
-        <Button variant="secondary" onClick={() => setFrom(plusDays(from, length))}>→</Button>
-        <NativeSelect value={String(length)} choices={[{ value: '7', label: '7 ' + o.t(L('days', 'ngày')) }, { value: '14', label: '14 ' + o.t(L('days', 'ngày')) }]} onChange={e => setLength(Number(e.target.value))} />
-        <SearchBox value={search} onChange={setSearch} placeholder={o.t(L('Search room', 'Tìm phòng'))} />
-      </div>
-    </Card>
+    <InventoryDateCockpit
+      from={from}
+      length={length}
+      search={search}
+      onFromChange={setFrom}
+      onLengthChange={setLength}
+      onSearchChange={setSearch}
+    />
     <DataState {...d}>
       <Card title={o.t(L('Inventory calendar', 'Lịch tồn phòng'))}>
         <Table pinnedFirst resetKey={`${from}:${length}:${search}`} data={rooms.filter(r => str(r.number).includes(search))} columns={[col('number', 'Room', 'Phòng'), ...days.map(day => col(day, displayDate(day).slice(0, 5), displayDate(day).slice(0, 5), r => cell(r, day)))]} />

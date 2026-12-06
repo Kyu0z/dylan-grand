@@ -1,0 +1,224 @@
+/* Inventory-only styling; the shared calendar and maintenance tables are untouched. */
+.panel.inventory-date-cockpit {
+  container-type: inline-size;
+  container-name: inventory-cockpit;
+  padding: 0;
+}
+
+.inventory-cockpit-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, .8fr) minmax(0, 2fr);
+  min-width: 0;
+}
+
+.inventory-cockpit-date {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+  padding: 24px;
+  border-right: 1px solid var(--line);
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  background: var(--surface-alt);
+}
+
+.inventory-cockpit-date::before {
+  content: '';
+  position: absolute;
+  inset: 20px auto 20px 0;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--gold);
+}
+
+.inventory-cockpit-day {
+  flex: none;
+  color: var(--forest);
+  font-size: clamp(44px, 5cqi, 64px);
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -.07em;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-cockpit-date-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.inventory-cockpit-eyebrow {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.inventory-cockpit-month {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.inventory-cockpit-range {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-cockpit-tools {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 22px;
+}
+
+.inventory-cockpit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.inventory-cockpit-nav {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 245px;
+  min-width: 0;
+}
+
+.inventory-cockpit-nav .form-field,
+.inventory-cockpit-nav .popover-control {
+  min-width: 0;
+}
+
+.inventory-cockpit-nav .control-button,
+.inventory-date-cockpit .inventory-cockpit-step.btn,
+.inventory-date-cockpit .inventory-cockpit-today.btn,
+.inventory-date-cockpit .search-box {
+  height: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.inventory-date-cockpit .inventory-cockpit-step.btn {
+  width: 42px;
+  padding: 0;
+  background: var(--field);
+}
+
+.inventory-date-cockpit .inventory-cockpit-today.btn {
+  padding-inline: 16px;
+  background: var(--field);
+}
+
+.inventory-date-cockpit .inventory-cockpit-step.btn:hover,
+.inventory-date-cockpit .inventory-cockpit-today.btn:hover {
+  background: var(--row-hover);
+  border-color: var(--gold);
+}
+
+.inventory-cockpit-period {
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+  gap: 3px;
+  height: 44px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  box-sizing: border-box;
+}
+
+.inventory-cockpit-period button {
+  min-width: 70px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-sm) - 2px);
+  padding: 0 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.inventory-cockpit-period button[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--ink);
+}
+
+.inventory-cockpit-period button:hover:not([aria-pressed='true']) {
+  background: var(--row-hover);
+  color: var(--ink);
+}
+
+.inventory-date-cockpit button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.inventory-cockpit-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.inventory-cockpit-search .search-box {
+  width: 100%;
+  min-width: 0;
+}
+
+.inventory-cockpit-search .search-box svg {
+  flex: none;
+}
+
+@container inventory-cockpit (width < 760px) {
+  .inventory-cockpit-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inventory-cockpit-date {
+    padding: 18px 22px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+  }
+
+  .inventory-cockpit-tools {
+    padding: 16px;
+  }
+}
+
+@container inventory-cockpit (width < 430px) {
+  .inventory-cockpit-nav {
+    flex-basis: 100%;
+  }
+
+  .inventory-cockpit-period {
+    flex: 1;
+  }
+
+  .inventory-cockpit-period button {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .inventory-cockpit-search {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
