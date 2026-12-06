@@ -4,6 +4,7 @@ import { useState, useRef, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/components/language-provider';
 import { SelectField } from '@/components/form-controls';
+import { Icon } from '@/components/icons';
 import { Photo, PageIntro, Eyebrow, SectionTitle, Arrow } from '@/components/ui';
 import { photos, money, prettyDate, dayISO } from '@/lib/data';
 import { apiRequest } from '@/lib/api-client';
@@ -16,6 +17,7 @@ export default function ExperiencesPage() {
   const catalog = useRooms();
   const { rooms } = catalog;
   const wish = useWishlist();
+  const savedRooms = rooms.filter(room => wish.codes.includes(room.id));
   const [contact, setContact] = useState({ name: '', email: '', topic: 'General enquiry', message: '' });
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -99,68 +101,129 @@ export default function ExperiencesPage() {
         })}
       </div>
     </section>
-    <section className="section-pad bg-paper">
+    <section id="reviews" className="section-pad bg-paper">
       <div className="container-site">
         <SectionTitle index={tr('02 / GUEST REVIEWS', '02 / ĐÁNH GIÁ')} title={tr('Thoughts from', 'Cảm nhận từ')} italic={tr('our guests.', 'khách lưu trú.')} />
         {reviews.loading ? <ReviewSkeleton /> : state(reviews, !reviews.data?.length)}
-        <div className="grid gap-6 md:grid-cols-2">
-          {(reviews.data ?? []).map(r => <article key={r.id} className="border border-line p-6">
-            <Eyebrow>{r.stars}/5 ★</Eyebrow>
-            <p className="body-copy mt-4 whitespace-pre-wrap">
-              {r.comment}
-            </p>
-            <p className="text-xs text-muted mt-3">
-              {prettyDate(dayISO(new Date(r.createdAt)), locale)}
-            </p>
-            {r.response && <div className="mt-4 border-t border-line pt-4">
-              <strong>
-                {tr('Hotel response', 'Phản hồi khách sạn')}
-              </strong>
-              <p className="body-copy whitespace-pre-wrap">
-                {r.response}
-              </p>
-            </div>}
-          </article>)}
-        </div>
+        {!reviews.loading && !reviews.failed && !!reviews.data?.length && (
+          <div className="grid gap-6 md:grid-cols-2">
+            {reviews.data.map(r => (
+              <article key={r.id} className={`flex min-w-0 flex-col border border-line bg-paper p-6 md:p-7 ${reviews.data?.length === 1 ? 'md:col-span-2' : ''}`}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div role="img" aria-label={tr(`${r.stars} out of 5 stars`, `${r.stars} trên 5 sao`)} className="flex items-center gap-1 text-forest">
+                    {Array.from({ length: 5 }, (_, index) => (
+                      <Icon key={index} name="star" size={19} className="shrink-0" filled={index < r.stars} aria-hidden="true" />
+                    ))}
+                  </div>
+                  <time dateTime={r.createdAt} className="text-xs text-muted">
+                    {prettyDate(dayISO(new Date(r.createdAt)), locale)}
+                  </time>
+                </div>
+                <blockquote className="font-display my-4 max-w-[72ch] whitespace-pre-wrap break-words text-[clamp(1.35rem,2vw,1.75rem)] leading-relaxed">
+                  “{r.comment}”
+                </blockquote>
+                {r.response && (
+                  <div className="mt-auto pt-3">
+                    <div className="border-l-2 border-forest bg-surface px-4 py-4 md:px-5">
+                      <h3 className="text-xs font-semibold text-forest">
+                        {tr('Response from Dylan Grand Hotel', 'Phản hồi từ Dylan Grand Hotel')}
+                      </h3>
+                      <p className="body-copy mt-2 whitespace-pre-wrap break-words">
+                        {r.response}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
         <Link href="/reservations" className="line-link mt-7">
           {tr('REVIEW YOUR COMPLETED STAY', 'ĐÁNH GIÁ KỲ NGHỈ ĐÃ HOÀN TẤT')}
-          <Arrow />
+          <Icon name="arrow-right" size={15} className="shrink-0" aria-hidden="true" />
         </Link>
       </div>
     </section>
-    <section className="container-site section-pad">
+    <section id="saved" className="container-site section-pad">
       <SectionTitle index={tr('03 / YOUR SAVED ROOMS', '03 / PHÒNG ĐÃ LƯU')} title={tr('Spaces to', 'Không gian')} italic={tr('remember.', 'đáng nhớ.')} />
       {(catalog.loading || wish.loading) && <RoomSkeleton variant="saved" />}
-      {!catalog.loading && !wish.loading && (catalog.failed || wish.failed) && <p role="alert">{tr('Unable to load saved rooms.', 'Không thể tải phòng đã lưu.')} {catalog.failed && <button className="btn-outline" onClick={catalog.reload}>{tr('Retry', 'Thử lại')}</button>}</p>}
-      <div className="grid gap-8 md:grid-cols-3">
-        {!catalog.loading && !wish.loading && !catalog.failed && !wish.failed && rooms.filter(r => wish.codes.includes(r.id)).map(r => <Link key={r.id} href={`/rooms?room=${encodeURIComponent(r.id)}`}>
-          <Photo src={r.images[0]} alt={r.name} className="aspect-[4/3]" />
-          <h3 className="font-display mt-5 text-3xl">
-            {r.name}
-          </h3>
-        </Link>)}
-      </div>
-      {!catalog.loading && !wish.loading && !catalog.failed && !wish.failed && !rooms.some(r => wish.codes.includes(r.id)) && <p className="body-copy">{tr('No saved rooms yet.', 'Chưa có phòng đã lưu.')}</p>}
-      <Link href="/rooms" className="line-link mt-5">
-        {tr('EXPLORE ROOMS', 'KHÁM PHÁ PHÒNG')}
-        <Arrow />
-      </Link>
+      {!catalog.loading && !wish.loading && (catalog.failed || wish.failed) && (
+        <p role="alert">
+          {tr('Unable to load saved rooms.', 'Không thể tải phòng đã lưu.')} {catalog.failed && <button className="btn-outline" onClick={catalog.reload}>{tr('Retry', 'Thử lại')}</button>}
+        </p>
+      )}
+      {!catalog.loading && !wish.loading && !catalog.failed && !wish.failed && (
+        savedRooms.length ? (
+          <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
+            {savedRooms.map(r => (
+              <article key={r.id} className="flex h-full min-w-0 flex-col overflow-hidden border border-line bg-paper">
+                <Link href={`/rooms?room=${encodeURIComponent(r.id)}`} className="block">
+                  <Photo src={r.images[0]} alt={r.name} className="aspect-[4/3]" />
+                </Link>
+                <div className="flex flex-1 flex-col items-start gap-3 p-5 md:p-6">
+                  <h3 className="font-display break-words text-3xl leading-tight">
+                    {r.name}
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Icon name="user" size={15} className="shrink-0" aria-hidden="true" />
+                      {tr(`Up to ${r.guests} guests`, `Tối đa ${r.guests} khách`)}
+                    </span>
+                    <span>
+                      {tr('From', 'Từ')} <strong className="font-medium text-ink">{money(r.price)}</strong> {tr('/ night', '/ đêm')}
+                    </span>
+                  </div>
+                  <div className="mt-auto w-full pt-3">
+                    <Link href={`/rooms?room=${encodeURIComponent(r.id)}`} className="line-link">
+                      {tr('VIEW ROOM', 'XEM PHÒNG')} <Icon name="arrow-up-right" size={15} className="shrink-0" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-4 border border-line bg-paper px-6 py-9 text-center md:py-12">
+            <Icon name="heart" size={28} className="shrink-0 text-forest" aria-hidden="true" />
+            <h3 className="font-display text-3xl">
+              {tr('Your personal collection', 'Bộ sưu tập của riêng bạn')}
+            </h3>
+            <p className="body-copy">{tr('No saved rooms yet.', 'Chưa có phòng đã lưu.')}</p>
+            <Link href="/rooms" className="btn-outline min-w-0 max-w-full justify-center text-center">
+              <span className="min-w-0 break-words">
+                {tr('EXPLORE ROOMS', 'KHÁM PHÁ PHÒNG')}
+              </span>
+              <Icon name="arrow-up-right" size={15} className="shrink-0" aria-hidden="true" />
+            </Link>
+          </div>
+        )
+      )}
+      {(savedRooms.length > 0 || catalog.loading || wish.loading || catalog.failed || wish.failed) && (
+        <Link href="/rooms" className="line-link mt-7">
+          {tr('EXPLORE ROOMS', 'KHÁM PHÁ PHÒNG')}
+          <Icon name="arrow-right" size={15} className="shrink-0" aria-hidden="true" />
+        </Link>
+      )}
     </section>
     <section id="contact" className="section-pad bg-paper">
-      <div className="container-site grid gap-12 lg:grid-cols-2">
-        <div>
+      <div className="container-site grid items-start gap-8 lg:grid-cols-2 lg:gap-12">
+        <div className="min-w-0">
           <Eyebrow>
             {tr("04 / LET'S CONNECT", '04 / LIÊN HỆ')}
           </Eyebrow>
           <h2 className="section-heading mt-6">
-            {tr("We'd love to", 'Chúng tôi mong')}
+            {tr("We'd love to", 'Chúng tôi mong')}{' '}
             <em>
               {tr('hear from you.', 'được lắng nghe.')}
             </em>
           </h2>
-          <Photo src={photos.lobby} alt={tr('Hotel reception', 'Lễ tân khách sạn')} className="mt-10 aspect-[16/9]" />
+          <p className="body-copy mt-5">
+            {tr('The Dylan Grand Hotel team is always here to help you plan your stay.', 'Đội ngũ Dylan Grand Hotel luôn sẵn sàng hỗ trợ bạn lên kế hoạch cho kỳ nghỉ.')}
+          </p>
+          <Photo src={photos.lobby} alt={tr('Dylan Grand Hotel', 'Khách sạn Dylan Grand')} fixedPanel className="mt-8 aspect-[16/9] w-full overflow-hidden rounded-none [&>img]:rounded-none [&>span]:rounded-none" />
         </div>
-        <form className="grid content-start gap-5" onSubmit={submit}>
+        <form className="grid min-w-0 content-start gap-5 rounded-none border border-line bg-paper p-5 md:p-8" onSubmit={submit}>
+          <Eyebrow>{tr('CONCIERGE ENQUIRY', 'YÊU CẦU HỖ TRỢ')}</Eyebrow>
           <label>
             <span className="field-label">
               {tr('YOUR NAME', 'HỌ TÊN')}
@@ -180,7 +243,7 @@ export default function ExperiencesPage() {
           </label>
           <button type="submit" className="btn-primary" disabled={busy}>
             {busy ? tr('Sending…', 'Đang gửi…') : tr('SEND ENQUIRY', 'GỬI LIÊN HỆ')}
-            <Arrow />
+            <Icon name="arrow-right" size={15} className="shrink-0" aria-hidden="true" />
           </button>
           {sent && <p role="status">
             {tr('Your enquiry has been recorded for hotel staff.', 'Yêu cầu của bạn đã được ghi nhận để nhân viên xử lý.')}

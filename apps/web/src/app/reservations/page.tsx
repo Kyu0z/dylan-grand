@@ -270,8 +270,48 @@ export default function ReservationsPage() {
       italic={tr('with us.', 'của bạn.')}
       description={tr('View and manage your confirmed and past stays.', 'Xem và quản lý các kỳ nghỉ hiện tại và trước đây.')}
     />
-    <section className="container-site reservation-journal pb-24 grid gap-8">
-      <div>
+    <section className="container-site reservation-journal pb-24">
+      <aside className="reservation-lookup border border-line bg-paper p-6 md:p-8">
+        <Eyebrow>
+          {tr('FIND A RESERVATION', 'TRA CỨU ĐẶT PHÒNG')}
+        </Eyebrow>
+        <form onSubmit={lookupBooking} className="reservation-lookup-form grid gap-4 mt-5">
+          <label>
+            <span className="field-label">
+              {tr('Booking reference', 'Mã đặt phòng')}
+            </span>
+            <input
+              className="field-control"
+              required
+              placeholder={tr('Enter booking reference', 'Nhập mã đặt phòng')}
+              value={lookup.code}
+              onChange={e => setLookup(v => ({ ...v, code: e.target.value }))}
+            />
+          </label>
+          <label>
+            <span className="field-label">
+              {tr('Private lookup key', 'Mã tra cứu riêng')}
+            </span>
+            <input
+              type="password"
+              className="field-control"
+              minLength={32}
+              required
+              placeholder={tr('Enter your private lookup key', 'Nhập mã tra cứu riêng')}
+              value={lookup.lookupToken}
+              onChange={e => setLookup(v => ({ ...v, lookupToken: e.target.value }))}
+            />
+          </label>
+          <button className="btn-primary" disabled={busy}>
+            {lookingUp ? tr('Finding booking…', 'Đang tra cứu…') : tr('FIND BOOKING', 'TRA CỨU')}
+          </button>
+        </form>
+        {lookingUp && <div className="mt-5"><ReservationSkeleton count={1} /></div>}
+        {!token && <Link href="/account" className="line-link mt-6">
+          {tr('Sign in to see your bookings', 'Đăng nhập để xem đặt phòng')}
+        </Link>}
+      </aside>
+      <div className="reservation-journal-heading">
         <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
           <h2 className="font-display text-4xl">
             {tr('Your reservations', 'Đặt phòng của bạn')}
@@ -288,6 +328,8 @@ export default function ReservationsPage() {
             onClick={() => changeFilter(status)}
           >{status === 'ALL' ? tr('All', 'Tất cả') : bookingStatus(status, locale)}</button>)}
         </div>
+      </div>
+      <div className="reservation-journal-feed">
         {!loading && <p className="reservation-loaded-count" role="status">{tr(`${visibleBookings.length} reservations loaded`, `Đã tải ${visibleBookings.length} đặt phòng`)}</p>}
         {loading && <div className="reservation-timeline"><ReservationSkeleton /></div>}
         {failed && <p role="alert">
@@ -422,46 +464,6 @@ export default function ReservationsPage() {
           document.body,
         )}
       </div>
-      <aside className="reservation-lookup border border-line bg-paper p-6 md:p-8">
-        <Eyebrow>
-          {tr('FIND A RESERVATION', 'TRA CỨU ĐẶT PHÒNG')}
-        </Eyebrow>
-        <form onSubmit={lookupBooking} className="reservation-lookup-form grid gap-4 mt-5">
-          <label>
-            <span className="field-label">
-              {tr('Booking reference', 'Mã đặt phòng')}
-            </span>
-            <input
-              className="field-control"
-              required
-              placeholder={tr('Enter booking reference', 'Nhập mã đặt phòng')}
-              value={lookup.code}
-              onChange={e => setLookup(v => ({ ...v, code: e.target.value }))}
-            />
-          </label>
-          <label>
-            <span className="field-label">
-              {tr('Private lookup key', 'Mã tra cứu riêng')}
-            </span>
-            <input
-              type="password"
-              className="field-control"
-              minLength={32}
-              required
-              placeholder={tr('Enter your private lookup key', 'Nhập mã tra cứu riêng')}
-              value={lookup.lookupToken}
-              onChange={e => setLookup(v => ({ ...v, lookupToken: e.target.value }))}
-            />
-          </label>
-          <button className="btn-primary" disabled={busy}>
-            {lookingUp ? tr('Finding booking…', 'Đang tra cứu…') : tr('FIND BOOKING', 'TRA CỨU')}
-          </button>
-        </form>
-        {lookingUp && <div className="mt-5"><ReservationSkeleton count={1} /></div>}
-        {!token && <Link href="/account" className="line-link mt-6">
-          {tr('Sign in to see your bookings', 'Đăng nhập để xem đặt phòng')}
-        </Link>}
-      </aside>
     </section>
   </>;
 }

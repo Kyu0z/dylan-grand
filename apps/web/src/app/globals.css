@@ -1327,15 +1327,23 @@ html[lang='vi'] .hero-title {
   .site-header-utilities > .btn-primary { font-size: 10px; }
 }
 
-/* Reservation lookup follows the existing sticky header without leaving the grid. */
+/* Reservations: Stay Timeline Journal. Shared site tokens preserve both themes. */
 .reservation-load-more { display: grid; gap: 12px; justify-items: center; padding-block: 8px 16px; }
 .reservation-load-more > :first-child:not(button) { width: 100%; }
-@media (min-width: 1024px) {
-  .reservation-lookup { position: sticky; top: 104px; max-height: calc(100dvh - 120px); overflow-y: auto; }
+.reservation-journal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'lookup'
+    'heading'
+    'feed';
+  gap: 24px;
+  align-items: start;
+  min-width: 0;
 }
-
-/* Reservations: Stay Timeline Journal. Shared site tokens preserve both themes. */
-.reservation-journal { min-width: 0; }
+.reservation-journal-heading { grid-area: heading; min-width: 0; }
+.reservation-journal-feed { grid-area: feed; min-width: 0; }
+.reservation-journal-heading .reservation-filter { margin-bottom: 0; }
 .reservation-filter { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); gap: 0 18px; margin-bottom: 14px; }
 .reservation-filter button { padding: 13px 3px; border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: .85rem; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .reservation-filter button:hover, .reservation-filter button[aria-pressed='true'] { color: var(--ink); }
@@ -1371,9 +1379,41 @@ html[lang='vi'] .hero-title {
 .journal-stars-editable button { display: grid; place-items: center; min-width: 44px; min-height: 44px; cursor: pointer; }
 .journal-stars-editable button:hover { color: var(--forest-hover); }
 .journal-stars-editable button:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
-.reservation-journal .reservation-lookup { position: static; max-height: none; overflow: visible; }
-@media (min-width: 900px) {
-  .reservation-lookup-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
+/* The header is 88px high on desktop, plus its border. Leave a 15px gap. */
+.reservation-journal .reservation-lookup {
+  grid-area: lookup;
+  align-self: start;
+  min-width: 0;
+  position: static;
+  max-height: none;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.reservation-journal .reservation-lookup-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.reservation-journal .reservation-lookup-form label { min-width: 0; }
+@media (min-width: 768px) and (max-width: 1279px) {
+  .reservation-journal .reservation-lookup-form {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: end;
+  }
+}
+@media (min-width: 1280px) {
+  .reservation-journal {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 360px);
+    grid-template-areas:
+      'heading heading'
+      'feed lookup';
+    column-gap: 32px;
+  }
+  .reservation-journal .reservation-lookup {
+    position: sticky;
+    top: 104px;
+    max-height: calc(100vh - 120px);
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+  }
 }
 @media (max-width: 639px) {
   .reservation-filter { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; gap: 0 15px; scrollbar-width: thin; }
