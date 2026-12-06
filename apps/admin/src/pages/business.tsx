@@ -1,3 +1,4 @@
+import { PropertyPassport, ConciergeLetters } from './property-passport';
 import { InventoryDateCockpit } from './inventory-date-cockpit';
 import { GuestWorkspace } from './guest-workspace';
 import { PaymentWorkspace } from './payment-workspace';
@@ -73,7 +74,10 @@ function Act({ label, onClick, danger = false }: {
 }
 function Hotel() {
   const d = useData<Row>('/admin/hotel');
-  const inquiries = usePagedData('/admin/hotel/inquiries');
+  const [inquiryStatus, setInquiryStatus] = useState('all');
+  const [inquirySearch, setInquirySearch] = useState('');
+  const inquiryQuery = useDebouncedText(inquirySearch.trim());
+  const inquiries = usePagedData('/admin/hotel/inquiries', { status: inquiryStatus, q: inquiryQuery });
   const o = useOps(() => {
     d.reload();
     inquiries.reload();
@@ -92,39 +96,18 @@ function Hotel() {
     d.reload();
     inquiries.reload();
   }}>
-    <DataState {...d}>
-      <Card title={o.t(L('Property information', 'Thông tin khách sạn'))} action={<Act label={L('Edit', 'Chỉnh sửa')} onClick={() => o.action(L('Edit hotel', 'Chỉnh sửa khách sạn'), '/admin/hotel', 'PATCH', fields, v => Object.fromEntries(Object.entries(v).filter(([k, val]) => k !== 'email' || val !== '')))} />}>
-        <div className="live-details">
-          {fields.map(f => <div key={f.key}>
-            <span>
-              {o.t(f.label)}
-            </span>
-            <strong>
-              {str(d.data?.[f.key]) || '—'}
-            </strong>
-          </div>)}
-          <div>
-            <span>
-              {o.t(L('Check-in / Check-out', 'Nhận / trả phòng'))}
-            </span>
-            <strong>{str(d.data?.checkInTime)} / {str(d.data?.checkOutTime)}</strong>
-          </div>
-        </div>
-      </Card>
-    </DataState>
-    <DataState {...inquiries}>
-      <Card title={o.t(L('Guest enquiries', 'Liên hệ của khách'))}>
-        <Table data={inquiries.items} pagination={inquiries.pagination} columns={[
-          col('name', 'Name', 'Họ tên'),
-          col('email', 'Email', 'Email'),
-          col('topic', 'Subject', 'Chủ đề'),
-          col('message', 'Message', 'Nội dung'),
-          dateCol('createdAt', 'Received', 'Ngày nhận'),
-          col('resolved', 'Handled', 'Đã xử lý', r => o.t(r.resolved ? L('Yes', 'Có') : L('No', 'Không'))),
-          col('actions', 'Actions', 'Thao tác', r => !r.resolved && <Act label={L('Mark handled', 'Đánh dấu đã xử lý')} onClick={() => o.action(L('Mark enquiry handled', 'Đánh dấu đã xử lý'), `/admin/hotel/inquiries/${pathId(r.id)}/resolve`, 'PATCH', [], undefined, L('Mark this guest enquiry as handled.', 'Đánh dấu liên hệ này đã được xử lý.'))} />)
-        ]} />
-      </Card>
-    </DataState>
+    <PropertyPassport
+      data={d}
+      onEdit={() => o.action(L('Edit hotel', 'Chỉnh sửa khách sạn'), '/admin/hotel', 'PATCH', fields, v => Object.fromEntries(Object.entries(v).filter(([k, val]) => k !== 'email' || val !== '')))}
+    />
+    <ConciergeLetters
+      data={inquiries}
+      status={inquiryStatus}
+      search={inquirySearch}
+      onStatusChange={setInquiryStatus}
+      onSearchChange={setInquirySearch}
+      onResolve={r => o.action(L('Mark enquiry handled', 'Đánh dấu đã xử lý'), `/admin/hotel/inquiries/${pathId(r.id)}/resolve`, 'PATCH', [], undefined, L('Mark this guest enquiry as handled.', 'Đánh dấu liên hệ này đã được xử lý.'))}
+    />
     {o.dialog}
   </Frame>;
 }
