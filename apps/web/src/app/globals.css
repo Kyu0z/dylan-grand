@@ -1333,3 +1333,53 @@ html[lang='vi'] .hero-title {
 @media (min-width: 1024px) {
   .reservation-lookup { position: sticky; top: 104px; max-height: calc(100dvh - 120px); overflow-y: auto; }
 }
+
+/* Reservations: Stay Timeline Journal. Shared site tokens preserve both themes. */
+.reservation-journal { min-width: 0; }
+.reservation-filter { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); gap: 0 18px; margin-bottom: 14px; }
+.reservation-filter button { padding: 13px 3px; border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: .85rem; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.reservation-filter button:hover, .reservation-filter button[aria-pressed='true'] { color: var(--ink); }
+.reservation-filter button[aria-pressed='true'] { border-color: var(--forest); font-weight: 600; }
+.reservation-loaded-count { margin: 0 0 24px; color: var(--muted); font-size: .8rem; }
+.reservation-timeline { position: relative; display: grid; gap: 30px; margin-left: 7px; padding-left: clamp(18px, 2.5vw, 36px); border-left: 1px solid var(--line); }
+.reservation-chapter { position: relative; min-width: 0; }
+.journal-chapter-date { margin-bottom: 14px; position: relative; }
+.reservation-chapter::before { content: ''; position: absolute; top: 5px; left: calc(-1 * clamp(18px, 2.5vw, 36px) - 6px); width: 11px; height: 11px; border: 2px solid var(--forest); border-radius: 50%; background: var(--surface); }
+.journal-stay-card { background: var(--paper); border: 1px solid var(--line); padding: clamp(18px, 3vw, 36px); min-width: 0; }
+.journal-card-header, .journal-review-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
+.journal-status { display: inline-flex; align-items: center; gap: 7px; border: 1px solid currentColor; padding: 5px 10px; color: var(--forest); font-size: .75rem; font-weight: 600; }
+.journal-status::before { content: ''; display: block; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.journal-status[data-status='CANCELLED'], .journal-status[data-status='NO_SHOW'] { color: var(--error); }
+.journal-status[data-status='PENDING'], .journal-status[data-status='EXPIRED'] { color: var(--muted); }
+.journal-card-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-top: 22px; }
+.journal-room-title { font-size: clamp(1.8rem, 3.1vw, 3.2rem); line-height: 1.2; overflow-wrap: anywhere; }
+.journal-price { text-align: right; flex-shrink: 0; }
+.journal-price strong { display: block; font-size: 1.15rem; margin-top: 6px; }
+.journal-guest-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; font-size: .85rem; color: var(--muted); margin-top: 12px; }
+.journal-guest-meta span, .journal-milestones li, .journal-response-label { display: flex; align-items: center; gap: 8px; }
+.journal-guest-meta span { overflow-wrap: anywhere; }
+.journal-guest-meta svg, .journal-milestones svg { flex: none; color: var(--forest); }
+.journal-card-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
+.journal-milestones { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; list-style: none; padding: 18px 0 0; margin: 24px 0 0; border-top: 1px solid var(--line); font-size: .8rem; color: var(--muted); }
+.journal-milestone-pending { flex: none; width: 12px; height: 12px; border: 1px solid currentColor; border-radius: 50%; }
+.journal-review { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 24px; min-width: 0; }
+.journal-review-invitation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; border: 1px solid var(--line); background: var(--surface); }
+.journal-review-copy { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.journal-hotel-response { border-left: 2px solid var(--gold); padding: 16px 20px; background: var(--surface); margin-top: 16px; }
+.journal-response-label { color: var(--forest); font-size: .85rem; font-weight: 600; }
+.journal-stars { display: flex; align-items: center; gap: 5px; color: var(--forest); }
+.journal-stars-editable button { display: grid; place-items: center; min-width: 44px; min-height: 44px; cursor: pointer; }
+.journal-stars-editable button:hover { color: var(--forest-hover); }
+.journal-stars-editable button:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.reservation-journal .reservation-lookup { position: static; max-height: none; overflow: visible; }
+@media (min-width: 900px) {
+  .reservation-lookup-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
+}
+@media (max-width: 639px) {
+  .reservation-filter { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; gap: 0 15px; scrollbar-width: thin; }
+  .journal-card-main { flex-direction: column; align-items: flex-start; gap: 16px; }
+  .journal-price { text-align: left; }
+  .journal-card-actions { justify-content: flex-start; }
+  .journal-review-invitation, .journal-hotel-response { padding: 14px; }
+  .journal-review-invitation .btn-primary { width: 100%; }
+}

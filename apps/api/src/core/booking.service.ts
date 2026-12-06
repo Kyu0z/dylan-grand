@@ -12,6 +12,15 @@ import { gatewayConfig } from './payment-gateway';
 import { paymentPolicy, snapshot, noShowDeadline, hotelInstant, POLICY_VERSION, lateArrivalLimit, isBookablePaymentChannel, checkInRequiredVnd, netRoomNightTotals, arrivalState, isHoldPolicy, guaranteedRoomCharge } from './payment-policy';
 const ACTIVE = ['CONFIRMED', 'CHECKED_IN'] as const;
 const bookingInclude = { paymentOrder: { select: { id: true, provider: true, channel: true, status: true, amountVnd: true, expiresAt: true } }, guest: true, room: { select: { number: true, cleaningStatus: true } }, roomType: { select: { code: true, nameEn: true, nameVi: true, imageUrls: true } }, payments: true, services: true, review: { select: { id: true } } } as const;
+const customerBookingInclude = {
+  ...bookingInclude,
+  review: { select: { id: true, stars: true, comment: true, response: true, createdAt: true } },
+} as const;
+const CUSTOMER_BOOKING_STATUSES = ['PENDING', 'CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED', 'NO_SHOW', 'EXPIRED'] as const;
+type CustomerBookingStatus = typeof CUSTOMER_BOOKING_STATUSES[number];
+function isCustomerBookingStatus(value: unknown): value is CustomerBookingStatus {
+  return CUSTOMER_BOOKING_STATUSES.some(status => status === value);
+}
 
 @Injectable()
 export class BookingService {
@@ -77,15 +86,17 @@ export class BookingService {
     ), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
-  async customerList(userId: string, cursor?: string) {
+  async customerList(userId: string, cursor?: string, status?: string) {
+    if (status !== undefined && !isCustomerBookingStatus(status)) throw new BadRequestException('Invalid booking status filter.');
+    const scope = { customerId: userId, ...(status ? { status } : {}) };
     if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.length > 40)) throw new BadRequestException('Invalid reservation cursor. Refresh the list.');
     await this.expirePendingHolds();
-    // Resolve the cursor within the signed-in customer's own records only.
+    // Keep the cursor anchored to ownership even if its booking status changes between pages.
     const anchor = cursor ? await this.db.booking.findFirst({ where: { customerId: userId, code: cursor }, select: { id: true, createdAt: true } }) : null;
     if (cursor && !anchor) throw new BadRequestException('Invalid reservation cursor. Refresh the list.');
     const rows = await this.db.booking.findMany({
-      where: { customerId: userId, ...(anchor ? { OR: [{ createdAt: { lt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { lt: anchor.id } }] } : {}) },
-      include: bookingInclude,
+      where: { ...scope, ...(anchor ? { OR: [{ createdAt: { lt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { lt: anchor.id } }] } : {}) },
+      include: customerBookingInclude,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 6,
     });
@@ -95,23 +106,23 @@ export class BookingService {
 
   async customerDetail(userId: string, code: string) {
     await this.expirePendingHolds();
-    const booking = await this.db.booking.findFirst({ where: { customerId: userId, code }, include: bookingInclude });
+    const booking = await this.db.booking.findFirst({ where: { customerId: userId, code }, include: customerBookingInclude });
     if (!booking) throw new NotFoundException('Booking not found.');
     return this.customerBooking(booking);
   }
 
   async lookup(code: string, lookupToken: string) {
     await this.expirePendingHolds();
-    const b = await this.db.booking.findUnique({ where: { code }, include: bookingInclude });
+    const b = await this.db.booking.findUnique({ where: { code }, include: customerBookingInclude });
     if (!b || sha(lookupToken) !== b.lookupTokenHash) throw new NotFoundException('Booking not found.');
     return this.customerBooking(b);
   }
 
-  private customerBooking(b: Prisma.BookingGetPayload<{ include: typeof bookingInclude; }>) {
+  private customerBooking(b: Prisma.BookingGetPayload<{ include: typeof customerBookingInclude; }>) {
     const due = ['CANCELLED', 'NO_SHOW', 'EXPIRED'].includes(b.status) ? b.cancelFeeVnd : b.totalVnd;
     const paid = b.payments.reduce((sum, p) => sum + (p.kind === 'PAYMENT' ? p.amountVnd : -p.amountVnd), 0);
     const state = arrivalState({ ...b, paidVnd: paid });
-    return { canCancel: state.canCancel, noShowEligibleAt: state.noShowEligibleAt, holdPolicy: state.modern, code: b.code, checkIn: b.checkIn, checkOut: b.checkOut, adults: b.adults, children: b.children, status: b.status, ratePlan: b.ratePlan, ratePolicy: bookedPolicy(b.ratePlan, b.ratePolicySnapshot), paymentPolicy: snapshot(b.paymentPolicySnapshot), paymentOrder: b.paymentOrder, noShowDeadlineAt: b.noShowDeadlineAt, expectedArrivalAt: b.expectedArrivalAt, arrivalContactRecorded: Boolean(b.expectedArrivalAt || b.lateArrivalNote), lateArrivalLimitAt: b.status === 'CONFIRMED' ? lateArrivalLimit({ ...b, paidVnd: paid }) : null, roomType: b.roomType, guest: { name: b.guest.name, email: b.guest.email }, totalVnd: b.totalVnd, roomTotalVnd: b.roomTotalVnd, discountVnd: b.discountVnd, extraTotalVnd: b.extraTotalVnd, cancelFeeVnd: b.cancelFeeVnd, dueVnd: due, paidVnd: paid, balanceVnd: due - paid, createdAt: b.createdAt, hasReview: !!b.review };
+    return { canCancel: state.canCancel, noShowEligibleAt: state.noShowEligibleAt, holdPolicy: state.modern, code: b.code, checkIn: b.checkIn, checkOut: b.checkOut, adults: b.adults, children: b.children, status: b.status, ratePlan: b.ratePlan, ratePolicy: bookedPolicy(b.ratePlan, b.ratePolicySnapshot), paymentPolicy: snapshot(b.paymentPolicySnapshot), paymentOrder: b.paymentOrder, noShowDeadlineAt: b.noShowDeadlineAt, expectedArrivalAt: b.expectedArrivalAt, arrivalContactRecorded: Boolean(b.expectedArrivalAt || b.lateArrivalNote), lateArrivalLimitAt: b.status === 'CONFIRMED' ? lateArrivalLimit({ ...b, paidVnd: paid }) : null, roomType: b.roomType, guest: { name: b.guest.name, email: b.guest.email }, totalVnd: b.totalVnd, roomTotalVnd: b.roomTotalVnd, discountVnd: b.discountVnd, extraTotalVnd: b.extraTotalVnd, cancelFeeVnd: b.cancelFeeVnd, dueVnd: due, paidVnd: paid, balanceVnd: due - paid, createdAt: b.createdAt, hasReview: !!b.review, review: b.review };
   }
   async create(dto: CustomerBookingDto, customerId?: string, actorId?: string) {
     await this.expirePendingHolds();
@@ -123,7 +134,7 @@ export class BookingService {
     if (!actorId && plan === 'NON_REFUNDABLE' && dto.paymentChoice !== 'FULL') throw new BadRequestException('Full payment is required for this rate.');
     if (!actorId && (dto.expectedTotalVnd === undefined || !dto.expectedRateKey)) throw new BadRequestException('A current booking quote is required.');
     const fingerprint = sha(JSON.stringify({ ...dto, guestEmail: dto.guestEmail.toLowerCase(), customerId: customerId ?? null, actorId: actorId ?? null }));
-    const previous = await this.db.booking.findUnique({ where: { clientRequestId: dto.clientRequestId }, include: bookingInclude });
+    const previous = await this.db.booking.findUnique({ where: { clientRequestId: dto.clientRequestId }, include: customerBookingInclude });
     if (previous) {
       if (previous.payloadHash !== fingerprint) throw new ConflictException('Request ID already used for different booking data.');
       return { ...(actorId ? this.safeBooking(previous) : this.customerBooking(previous)), lookupToken: bookingLookupToken(previous.code, dto.clientRequestId), idempotentReplay: true };
@@ -191,7 +202,7 @@ export class BookingService {
             services: { create: extras.lines.map(line => ({ clientRequestId: sha(`booking-extra:${dto.clientRequestId}:${line.serviceId}`), ...line })) },
             promoCode: dto.promotionCode,
             rateSnapshot: quotation.lines, ratePolicySnapshot: quotation.policy,
-          }, include: bookingInclude
+          }, include: customerBookingInclude
         });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20_000 });
       if (actorId) await this.audit(actorId, 'CREATE_BOOKING', b.id, { code: b.code });
@@ -199,7 +210,7 @@ export class BookingService {
     } catch (err) {
       if (isSerializationFailure(err)) throw new ConflictException('Inventory changed concurrently; retry with SAME clientRequestId.');
       if (isUnique(err)) {
-        const existing = await this.db.booking.findUnique({ where: { clientRequestId: dto.clientRequestId }, include: bookingInclude });
+        const existing = await this.db.booking.findUnique({ where: { clientRequestId: dto.clientRequestId }, include: customerBookingInclude });
         if (existing && existing.payloadHash === fingerprint) return { ...(actorId ? this.safeBooking(existing) : this.customerBooking(existing)), lookupToken: bookingLookupToken(existing.code, dto.clientRequestId), idempotentReplay: true };
         throw new ConflictException('Duplicate booking or promotion conflict.');
       }

@@ -11,14 +11,17 @@ import { apiRequest } from '@/lib/api-client';
 import { getCustomerToken } from '@/lib/customer-auth';
 import { bookingStatus, getGuestAccess, saveGuestAccess, type BookingRecord, type BookingAccess } from '@/lib/live-data';
 import { money, prettyDate } from '@/lib/data';
+import { StayJournalCard, StayReview, ReviewStars, canWriteReview, reservationFilters, matchesReservationFilter, type ReservationFilter } from './stay-journal';
 type CancellationQuote = { quoteKey: string; totalVnd: number; paidVnd: number; fulfilledVnd: number; cancellationFeeVnd: number; refundDueVnd: number; outstandingVnd: number; };
 type BookingPage = { items: BookingRecord[]; nextCursor: string | null; };
-type Feed = { token?: string; keys: BookingAccess[]; cursor: string | null; ownDone: boolean; guestIndex: number; };
+type Feed = { status: ReservationFilter; token?: string; keys: BookingAccess[]; cursor: string | null; ownDone: boolean; guestIndex: number; };
 
 export default function ReservationsPage() {
   const { locale } = useI18n();
   const tr = (en: string, vi: string) => locale === 'vi' ? vi : en;
   const [token, setToken] = useState<string | undefined>();
+  const [statusFilter, setStatusFilter] = useState<ReservationFilter>('ALL');
+  const filterRef = useRef<ReservationFilter>('ALL');
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [access, setAccess] = useState<BookingAccess[]>([]);
   const [lookup, setLookup] = useState({ code: '', lookupToken: '' });
@@ -37,7 +40,7 @@ export default function ReservationsPage() {
   const [moreLoading, setMoreLoading] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
-  const feed = useRef<Feed>({ keys: [], cursor: null, ownDone: true, guestIndex: 0 });
+  const feed = useRef<Feed>({ status: 'ALL', keys: [], cursor: null, ownDone: true, guestIndex: 0 });
   const fetching = useRef(false);
   const modalRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -116,8 +119,11 @@ export default function ReservationsPage() {
     try {
       let items: BookingRecord[] = [];
       if (!current.ownDone && current.token) {
-        const query = current.cursor ? `?cursor=${encodeURIComponent(current.cursor)}` : '';
-        const { data } = await apiRequest<BookingPage>(`/me/bookings${query}`, { token: current.token, notifications: 'none' });
+        const params = new URLSearchParams();
+        if (current.cursor) params.set('cursor', current.cursor);
+        if (current.status !== 'ALL') params.set('status', current.status);
+        const query = params.toString();
+        const { data } = await apiRequest<BookingPage>(`/me/bookings${query ? `?${query}` : ''}`, { token: current.token, notifications: 'none' });
         if (!Array.isArray(data.items) || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) throw new Error('Invalid page response');
         items = data.items;
         current.cursor = data.nextCursor;
@@ -148,7 +154,7 @@ export default function ReservationsPage() {
   const reload = useCallback(async (currentToken = getCustomerToken(), keys = getGuestAccess()) => {
     generation.current++;
     fetching.current = false;
-    feed.current = { token: currentToken, keys, cursor: null, ownDone: !currentToken, guestIndex: 0 };
+    feed.current = { status: filterRef.current, token: currentToken, keys, cursor: null, ownDone: !currentToken, guestIndex: 0 };
     setBookings([]);
     setFailed(false);
     setMoreFailed(false);
@@ -231,7 +237,7 @@ export default function ReservationsPage() {
   };
   const mutate = (e: FormEvent) => {
     e.preventDefault();
-    if (!selected || !dialog || (dialog === 'cancel' && (cancelClosed || !cancelQuote || quoteLoading)))
+    if (!selected || !dialog || (dialog === 'review' && !canWriteReview(selected)) || (dialog === 'cancel' && (cancelClosed || !cancelQuote || quoteLoading)))
       return;
     void run(async () => {
       const lookupToken = access.find(a => a.code === selected.code)?.lookupToken;
@@ -243,6 +249,19 @@ export default function ReservationsPage() {
       try { await refreshBooking(selected.code); } catch { await reload(); }
     });
   };
+  const changeFilter = (status: ReservationFilter) => {
+    if (status === filterRef.current) return;
+    filterRef.current = status;
+    setStatusFilter(status);
+    void reload();
+  };
+  const visibleBookings = bookings.filter(booking => matchesReservationFilter(booking, statusFilter));
+  const openBooking = (booking: BookingRecord, writeReview = false) => {
+    setReason('');
+    setStars(5);
+    setSelected(booking);
+    setDialog(writeReview && canWriteReview(booking) ? 'review' : null);
+  };
   const roomName = (b: BookingRecord) => locale === 'vi' ? b.roomType.nameVi : b.roomType.nameEn;
   return <>
     <PageIntro
@@ -251,9 +270,9 @@ export default function ReservationsPage() {
       italic={tr('with us.', 'của bạn.')}
       description={tr('View and manage your confirmed and past stays.', 'Xem và quản lý các kỳ nghỉ hiện tại và trước đây.')}
     />
-    <section className="container-site pb-24 grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <section className="container-site reservation-journal pb-24 grid gap-8">
       <div>
-        <div className="flex justify-between items-center mb-6">
+        <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
           <h2 className="font-display text-4xl">
             {tr('Your reservations', 'Đặt phòng của bạn')}
           </h2>
@@ -261,47 +280,37 @@ export default function ReservationsPage() {
             {tr('Refresh', 'Tải lại')}
           </button>
         </div>
-        {loading && <ReservationSkeleton />}
+        <div className="reservation-filter" role="group" aria-label={tr('Filter reservations by status', 'Lọc đặt phòng theo trạng thái')}>
+          {reservationFilters.map(status => <button
+            key={status}
+            type="button"
+            aria-pressed={statusFilter === status}
+            onClick={() => changeFilter(status)}
+          >{status === 'ALL' ? tr('All', 'Tất cả') : bookingStatus(status, locale)}</button>)}
+        </div>
+        {!loading && <p className="reservation-loaded-count" role="status">{tr(`${visibleBookings.length} reservations loaded`, `Đã tải ${visibleBookings.length} đặt phòng`)}</p>}
+        {loading && <div className="reservation-timeline"><ReservationSkeleton /></div>}
         {failed && <p role="alert">
           {tr('Some reservations could not be loaded. Retry or use your private lookup key.', 'Không tải được một số đặt phòng. Thử lại hoặc dùng mã tra cứu riêng.')}
         </p>}
-        {!loading && !bookings.length && !failed && !hasMore && <div className="border border-line bg-paper p-7">
+        {!loading && !visibleBookings.length && !failed && !hasMore && <div className="border border-line bg-paper p-7">
           <p>
-            {!token && !access.length ? tr('Sign in to view your account reservations, or use your private lookup key.', 'Đăng nhập để xem các đặt phòng trong tài khoản hoặc sử dụng mã tra cứu riêng.') : tr('No reservations found.', 'Chưa có đặt phòng.')}
+            {statusFilter !== 'ALL' ? tr('No reservations with this status.', 'Không có đặt phòng ở trạng thái này.') : !token && !access.length ? tr('Sign in to view your account reservations, or use your private lookup key.', 'Đăng nhập để xem các đặt phòng trong tài khoản hoặc sử dụng mã tra cứu riêng.') : tr('No reservations found.', 'Chưa có đặt phòng.')}
           </p>
-          {!token && !access.length && <Link className="btn-outline mt-5 mr-3" href="/account">{tr('SIGN IN', 'ĐĂNG NHẬP')}</Link>}
-          <Link className="btn-primary mt-5" href="/availability">
-            {tr('BOOK A STAY', 'ĐẶT PHÒNG')}
-          </Link>
+          {statusFilter !== 'ALL' ? <button type="button" className="btn-outline mt-5" onClick={() => changeFilter('ALL')}>{tr('View all reservations', 'Xem tất cả đặt phòng')}</button> : <>
+            {!token && !access.length && <Link className="btn-outline mt-5 mr-3" href="/account">{tr('SIGN IN', 'ĐĂNG NHẬP')}</Link>}
+            <Link className="btn-primary mt-5" href="/availability">{tr('BOOK A STAY', 'ĐẶT PHÒNG')}</Link>
+          </>}
         </div>}
-        {!loading && bookings.map(b => <article key={b.code} className="border border-line bg-paper p-6 mb-5">
-          <div className="flex flex-wrap justify-between gap-3">
-            <Eyebrow>
-              {b.code}
-            </Eyebrow>
-            <span>
-              {bookingStatus(b.status, locale)}
-            </span>
-          </div>
-          <h3 className="font-display text-4xl mt-4">
-            {roomName(b)}
-          </h3>
-          <p className="body-copy">{prettyDate(b.checkIn.slice(0, 10), locale)} – {prettyDate(b.checkOut.slice(0, 10), locale)}</p>
-          <p className="body-copy">
-            {b.guest.name}
-          </p>
-          <div className="mt-4 flex flex-wrap justify-between gap-4">
-            <strong>
-              {money(b.dueVnd)}
-            </strong>
-            <button className="btn-outline" aria-haspopup="dialog" onClick={() => {
-              setSelected(b);
-              setDialog(null);
-            }}>
-              {tr('Details', 'Chi tiết')}
-            </button>
-          </div>
-        </article>)}
+        {!loading && visibleBookings.length > 0 && <div className="reservation-timeline">
+          {visibleBookings.map(booking => <StayJournalCard
+            key={booking.code}
+            booking={booking}
+            locale={locale}
+            onDetails={() => openBooking(booking)}
+            onReview={() => openBooking(booking, true)}
+          />)}
+        </div>}
         {!loading && hasMore && <div ref={sentinel} className="reservation-load-more" aria-busy={moreLoading}>
           {moreLoading ? <><ReservationSkeleton count={1} /><p role="status" className="text-sm text-muted">{tr('Loading more reservations…', 'Đang tải thêm đặt phòng…')}</p></> : <button type="button" className="btn-outline" onClick={() => void fetchPage()}>{moreFailed ? tr('Retry loading more', 'Thử tải thêm lần nữa') : tr('Load more', 'Tải thêm')}</button>}
         </div>}
@@ -361,13 +370,15 @@ export default function ReservationsPage() {
                     {tr('Cancel reservation', 'Hủy đặt phòng')}
                   </button>}
                   {['PENDING', 'CONFIRMED'].includes(selected.status) && cancelClosed && <p className="body-copy" role="status">{tr('Online cancellation has closed. Contact reception for assistance.', 'Đã hết thời hạn hủy trực tuyến. Vui lòng liên hệ lễ tân để được hỗ trợ.')}</p>}
-                  {selected.status === 'CHECKED_OUT' && !selected.hasReview && <button className="btn-primary" onClick={() => {
+                  {canWriteReview(selected) && dialog !== 'review' && <button className="btn-primary" onClick={() => {
                     setReason('');
+                    setStars(5);
                     setDialog('review');
                   }}>
                     {tr('Write a review', 'Viết đánh giá')}
                   </button>}
                 </div>
+                {selected.status === 'CHECKED_OUT' && dialog !== 'review' && <StayReview booking={selected} locale={locale} />}
                 {dialog && <form className="mt-6 grid gap-4" onSubmit={mutate}>
                   {dialog === 'cancel' ? <p className="body-copy">
                     {tr('The server confirms the final cancellation charge. Refunds require staff approval.', 'Máy chủ xác nhận phí hủy cuối cùng. Hoàn tiền cần nhân viên có thẩm quyền duyệt.')}
@@ -379,22 +390,10 @@ export default function ReservationsPage() {
                       {cancelQuote.outstandingVnd > 0 && <span className="block">{tr('Outstanding after cancellation', 'Còn phải thu sau hủy')}: {money(cancelQuote.outstandingVnd)}</span>}
                     </span> : !cancelClosed && <button type="button" className="btn-outline mt-2" onClick={() => setQuoteVersion(n => n + 1)}>{tr('Retry quote', 'Lấy lại báo giá')}</button>}
 
-                  </p> : <label>
-                    <span className="field-label">
-                      {tr('Rating (1–5)', 'Đánh giá (1–5)')}
-                    </span>
-                    <input
-                      className="field-control"
-                      type="number"
-                      min={1}
-                      max={5}
-                      step={1}
-                      placeholder="1–5"
-                      required
-                      value={stars}
-                      onChange={e => setStars(Number(e.target.value))}
-                    />
-                  </label>}
+                  </p> : <fieldset>
+                    <legend className="field-label">{tr('Your rating', 'Điểm đánh giá của bạn')}</legend>
+                    <ReviewStars value={stars} locale={locale} onChange={setStars} />
+                  </fieldset>}
                   <label>
                     <span className="field-label">
                       {dialog === 'cancel' ? tr('Reason', 'Lý do') : tr('Review', 'Đánh giá')}
@@ -414,7 +413,7 @@ export default function ReservationsPage() {
                     disabled={busy || (dialog === 'cancel' && (cancelClosed || !cancelQuote || quoteLoading))}
                     className="btn-primary"
                   >
-                    {busy ? tr('Processing…', 'Đang xử lý…') : tr('Confirm', 'Xác nhận')}
+                    {busy ? tr('Processing…', 'Đang xử lý…') : dialog === 'review' ? tr('Submit review', 'Gửi đánh giá') : tr('Confirm', 'Xác nhận')}
                   </button>
                 </form>}
               </div>
@@ -423,11 +422,11 @@ export default function ReservationsPage() {
           document.body,
         )}
       </div>
-      <aside className="reservation-lookup self-start border border-line bg-paper p-6">
+      <aside className="reservation-lookup border border-line bg-paper p-6 md:p-8">
         <Eyebrow>
           {tr('FIND A RESERVATION', 'TRA CỨU ĐẶT PHÒNG')}
         </Eyebrow>
-        <form onSubmit={lookupBooking} className="grid gap-4 mt-5">
+        <form onSubmit={lookupBooking} className="reservation-lookup-form grid gap-4 mt-5">
           <label>
             <span className="field-label">
               {tr('Booking reference', 'Mã đặt phòng')}

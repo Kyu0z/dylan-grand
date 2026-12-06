@@ -47,9 +47,9 @@ export class CustomerAccountController {
     });
   }
   @Get('bookings') @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Five bookings owned by signed-in customer, with an optional next cursor' })
-  list(@Req() req: { user: { id: string; }; }, @Query('cursor') cursor?: string) {
-    return this.bookings.customerList(req.user.id, cursor);
+  @ApiOperation({ summary: 'Five bookings owned by signed-in customer, optionally filtered by status, with a next cursor' })
+  list(@Req() req: { user: { id: string; }; }, @Query('cursor') cursor?: string, @Query('status') status?: string) {
+    return this.bookings.customerList(req.user.id, cursor, status);
   }
   @Get('bookings/:code') @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'One booking owned by signed-in customer' })

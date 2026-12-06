@@ -100,6 +100,7 @@ export type BookingRecord = {
   createdAt: string;
   lookupToken?: string;
   hasReview?: boolean;
+  review?: Review | null;
 };
 export type RatePolicy = { code: string; discountPercent: number; freeCancellationHours: number | null; lateFee: string; noShowFee: string; active: boolean; };
 export type Quote = {
