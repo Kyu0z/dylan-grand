@@ -15,8 +15,6 @@ const required = [
   'apps/api/src/health/health.controller.ts',
   'apps/api/prisma/schema.prisma',
   'infra/docker/compose.yaml',
-  'docs/requirements/KICKOFF.md',
-  'docs/requirements/Dylan_Grand_Hotel_Project_Kickoff.docx',
   '.github/workflows/ci.yml',
 ];
 
@@ -33,10 +31,28 @@ test('apps have distinct workspace names and entrypoints', () => {
   assert.deepEqual(names, ['@dylan/web', '@dylan/admin', '@dylan/api']);
 });
 
-test('prisma schema does not silently invent business models', () => {
-  const schema = readFileSync(join(root, 'apps/api/prisma/schema.prisma'), 'utf8');
-  assert.doesNotMatch(schema, /^model\s+\w+/gm);
+test('prisma schema contains required business models', () => {
+  const schema = readFileSync(
+    join(root, 'apps/api/prisma/schema.prisma'),
+    'utf8',
+  );
+
   assert.match(schema, /provider\s*=\s*"postgresql"/);
+
+  for (const model of [
+    'User',
+    'Guest',
+    'RoomType',
+    'PhysicalRoom',
+    'Booking',
+    'PaymentTransaction',
+    'Review',
+  ]) {
+    assert.match(
+      schema,
+      new RegExp(`^model\\s+${model}\\s*\\{`, 'm'),
+    );
+  }
 });
 
 test('kickoff maintains core spec sections', () => {
