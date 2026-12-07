@@ -1,3 +1,4 @@
+import { RoomCollection, RoomAtelierEditor } from './room-atelier';
 import { PropertyPassport, ConciergeLetters } from './property-passport';
 import { InventoryDateCockpit } from './inventory-date-cockpit';
 import { GuestWorkspace } from './guest-workspace';
@@ -127,27 +128,24 @@ function RoomTypes() {
   ];
   const save = (r: Row = {}) => {
     const f = fields(r);
-    o.action(r.code ? L('Edit room type', 'Sửa hạng phòng') : L('Add room type', 'Thêm hạng phòng'), `/admin/room-types${r.code ? '/' + pathId(r.code) : ''}`, r.code ? 'PATCH' : 'POST', f, v => ({ ...own(v, f), amenities: str(v.amenities).split('\n').map(x => x.trim()).filter(Boolean), imageUrls: str(v.imageUrls).split('\n').map(x => x.trim()).filter(Boolean) }));
+    o.open({
+      title: r.code ? L('Edit room type', 'Sửa hạng phòng') : L('Add room type', 'Thêm hạng phòng'),
+      fields: f,
+      renderEditor: context => <RoomAtelierEditor {...context} room={r} />,
+      run: v => o.api(`/admin/room-types${r.code ? '/' + pathId(r.code) : ''}`, {
+        method: r.code ? 'PATCH' : 'POST',
+        body: {
+          ...own(v, f),
+          amenities: str(v.amenities).split('\n').map(x => x.trim()).filter(Boolean),
+          imageUrls: str(v.imageUrls).split('\n').map(x => x.trim()).filter(Boolean),
+        },
+      }),
+    });
   };
   return <Frame path="/room-types" reload={d.reload} action={<Button icon="plus" onClick={() => save()}>
     {o.t(L('Add room type', 'Thêm hạng phòng'))}
   </Button>}>
-    <DataState {...d}>
-      <Card>
-        <Table pinnedFirst data={rows(d.data)} columns={[
-          col('code', 'Code', 'Mã'),
-          col('name', 'Room type', 'Hạng phòng', r => roomName(r, o.vi)),
-          col('maxGuests', 'Guests', 'Số khách'),
-          col('sizeSqm', 'Size (m²)', 'Diện tích (m²)'),
-          cashCol('baseRateVnd', 'Base rate', 'Giá cơ bản'),
-          col('count', 'Physical rooms', 'Phòng vật lý', r => num(obj(r._count).physicalRooms)),
-          col('isPublished', 'Status', 'Trạng thái', r => <Badge tone={r.isPublished ? 'success' : 'neutral'}>
-            {o.t(r.isPublished ? L('Published', 'Công khai') : L('Draft', 'Bản nháp'))}
-          </Badge>),
-          col('action', 'Actions', 'Thao tác', r => <IconAction name="edit" label={o.t(L('Edit', 'Sửa'))} onClick={() => save(r)} />)
-        ]} />
-      </Card>
-    </DataState>
+    <RoomCollection data={d} onEdit={save} />
     {o.dialog}
   </Frame>;
 }

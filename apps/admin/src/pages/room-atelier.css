@@ -1,0 +1,443 @@
+/* Collection Atelier — scoped to the room type catalogue and editor. */
+
+.atelier-collection {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.atelier-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.atelier-toolbar-row .search-box {
+  width: min(100%, 340px);
+  flex: 0 1 340px;
+}
+
+.atelier-filters {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px;
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.atelier-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+}
+
+.atelier-filters button.is-active {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.atelier-filters button:hover {
+  color: var(--ink);
+}
+
+.atelier-filters button span {
+  font-size: .85em;
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  min-width: 0;
+}
+
+.atelier-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+
+.atelier-card:hover {
+  border-color: var(--line-strong);
+}
+
+.atelier-cover {
+  position: relative;
+}
+
+.atelier-photo {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  overflow: hidden;
+  background: var(--surface-alt);
+  display: grid;
+  place-items: center;
+}
+
+.atelier-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+
+.atelier-photo-placeholder {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: var(--muted);
+  padding: 16px;
+  text-align: center;
+}
+
+.atelier-photo-placeholder svg {
+  color: var(--gold);
+}
+
+.atelier-cover-count {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 5px 9px;
+  font-size: 12px;
+}
+
+.atelier-card-body {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 20px;
+  min-width: 0;
+  flex: 1;
+}
+
+.atelier-card-top, .atelier-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.atelier-code {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: .05em;
+  overflow-wrap: anywhere;
+}
+
+.atelier-names h2 {
+  font-size: clamp(18px, 1.5vw, 24px);
+  line-height: 1.35;
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.atelier-names p {
+  color: var(--muted);
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.atelier-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 0;
+}
+
+.atelier-specs > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.atelier-specs dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.atelier-specs dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-collection svg, .room-atelier-editor svg {
+  flex-shrink: 0;
+}
+
+.atelier-card-footer {
+  margin-top: auto;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+
+.atelier-rate {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.atelier-rate > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.atelier-rate > strong {
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.atelier-refresh-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+}
+
+.atelier-pagination .ledger-pagination {
+  margin-top: 0;
+}
+
+/* Only this opt-in editor widens the existing modal. Other modals are unaffected. */
+
+.modal:has(.room-atelier-editor) {
+  width: min(100%, 1180px);
+}
+
+.room-atelier-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 22px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.atelier-editor-main, .atelier-editor-side {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.atelier-editor-section {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.atelier-editor-section h3 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.atelier-editor-section h3 > span {
+  color: var(--gold);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.atelier-field-grid > div {
+  min-width: 0;
+}
+
+.atelier-field-wide {
+  grid-column: 1 / -1;
+}
+
+.atelier-field-grid textarea {
+  min-height: 100px;
+}
+
+.atelier-readonly-rate {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+}
+
+.atelier-readonly-rate p, .room-atelier-publication p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.atelier-readonly-rate p {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.atelier-preview-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.atelier-preview-card .atelier-photo {
+  aspect-ratio: 4 / 3;
+}
+
+.atelier-preview-card .atelier-card-body {
+  padding: 15px;
+  gap: 12px;
+}
+
+.atelier-preview-card .status-badge {
+  justify-self: start;
+}
+
+.atelier-preview-card .atelier-names h2 {
+  font-size: 18px;
+}
+
+.atelier-preview-card .atelier-rate {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.room-atelier-publication {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.room-atelier-publication .live-check {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.room-atelier-publication .live-check input {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  flex-shrink: 0;
+  position: relative;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+  margin: 0;
+}
+
+.room-atelier-publication .live-check input::before {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  top: 3px;
+  left: 3px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.room-atelier-publication .live-check input:checked {
+  background: var(--success-soft);
+  border-color: var(--success);
+}
+
+.room-atelier-publication .live-check input:checked::before {
+  transform: translateX(16px);
+  background: var(--success);
+}
+
+.room-atelier-publication .live-check input:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.room-atelier-editor .image-upload-grid:not(.is-single) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.room-atelier-editor .image-uploader {
+  min-width: 0;
+}
+
+@media (max-width: 1150px) {
+  .room-atelier-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .atelier-editor-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+@media (max-width: 760px) {
+  .atelier-grid, .atelier-editor-side, .atelier-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .atelier-card-body, .atelier-editor-section {
+    padding: 14px;
+  }
+  .atelier-toolbar-row .search-box {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+  .atelier-filters button {
+    padding: 8px 10px;
+  }
+}

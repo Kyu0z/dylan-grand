@@ -5,7 +5,7 @@ import { Skeleton, LoadingRegion, TableSkeleton, DetailSkeleton, MetricSkeleton,
 import { MoneyInput } from '../components/money-input';
 import { numericDraftValid } from '../lib/money-input';
 import { hotelNow, nextPickerValue, validPickerValue } from '../lib/date-picker';
-import { Children, isValidElement, Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Children, isValidElement, Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Card, Empty, Metric, Modal, NativeSelect, SimpleTable, TextArea, TextInput } from '../components/ui';
 import { ImageUpload } from '../components/image-upload';
 import { DeleteConfirmation } from '../components/delete-confirmation';
@@ -254,6 +254,12 @@ export type Action = {
   deleteTarget?: Localized | string;
   danger?: boolean;
   confirmLabel?: Localized;
+  renderEditor?: (context: {
+    fields: Field[];
+    values: Values;
+    renderField: (field: Field) => ReactNode;
+    busy: boolean;
+  }) => ReactNode;
 };
 export function createDeleteAction({ title, target, run }: {
   title: Localized;
@@ -285,6 +291,7 @@ function ActionDialog({ action, onClose, onDone }: {
 }) {
   const { t } = useLocale();
   const { notify, api } = useAdminAuth();
+  const formId = useId();
   const modalPeers = usePeerList(action.bookingCode ?? '');
   const liveRevision = useBookingStale(action.bookingCode ?? '');
   const [reviewedRevision, setReviewedRevision] = useState(0);
@@ -430,27 +437,35 @@ function ActionDialog({ action, onClose, onDone }: {
     else
       renderedFields.push(renderField(f));
   }
-  return <Modal title={t(action.title)} width={action.confirmLabel || action.fields.length === 0 ? "md" : "lg"} onClose={() => {
+  const editorFooter = action.renderEditor ? <>
+    <Button type="button" variant="secondary" disabled={busy || generating} onClick={onClose}>
+      {t(L('Cancel', 'Hủy'))}
+    </Button>
+    <Button type="submit" form={formId} icon="check" variant={action.danger ? 'danger' : 'primary'} disabled={busy || generating || changed}>
+      {t(busy ? L('Processing…', 'Đang xử lý…') : action.confirmLabel ?? L('Confirm', 'Xác nhận'))}
+    </Button>
+  </> : undefined;
+  return <Modal footer={editorFooter} title={t(action.title)} width={action.confirmLabel || action.fields.length === 0 ? "md" : "lg"} onClose={() => {
     if (!lock.current)
       onClose();
   }}>
-    <form className="live-form" onSubmit={submit}>
+    <form id={formId} className="live-form" onSubmit={submit}>
       {action.deleteTarget !== undefined && <DeleteConfirmation target={action.deleteTarget} />}
       {action.deleteTarget === undefined && (action.detail || action.fields.length === 0) && <p className="action-description">
         {t(action.detail ?? L(`Confirm: ${action.title.en.toLowerCase()}.`, `Xác nhận: ${action.title.vi.toLowerCase()}.`))}
       </p>}
       {!!modalPeers.length && <div className="live-change-warning">{t(L('Other staff are working on this reservation.', 'Nhân viên khác đang thao tác trên đặt phòng này.'))} {modalPeers.map(peer => peer.name).join(', ')}</div>}
       {changed && <div className="live-change-warning" role="alert">{t(L('This reservation changed while you were editing. Check the updated details before continuing.', 'Đặt phòng đã thay đổi trong lúc thao tác. Kiểm tra thông tin mới trước khi tiếp tục.'))}<Button type="button" variant="secondary" onClick={() => financial ? onClose() : setReviewedRevision(liveRevision)}>{t(financial ? L('Close and reopen with current balance', 'Đóng và mở lại theo số dư mới') : L('I reviewed the change', 'Đã kiểm tra thay đổi'))}</Button></div>}
-      {renderedFields}
+      {action.renderEditor ? action.renderEditor({ fields: visibleFields, values, renderField, busy: busy || generating }) : renderedFields}
       {action.pricingPreview && <div className="pricing-preview"><strong>{t(L('Rate preview', 'Xem trước giá'))}</strong><span>{t(L('Applicable days', 'Số ngày áp dụng'))}: {Math.max(0, Math.floor((Date.parse(str(values.endDate)) - Date.parse(str(values.startDate))) / 86400000) + 1) || 0}</span><span>{t(L('Nightly rate', 'Giá mỗi đêm'))}: <Cash value={values.amountVnd} /></span></div>}
-      <div className="live-actions">
+      {!action.renderEditor && <div className="live-actions">
         <Button type="button" variant="secondary" disabled={busy || generating} onClick={onClose}>
           {t(L('Cancel', 'Hủy'))}
         </Button>
         <Button type="submit" variant={action.danger ? 'danger' : 'primary'} disabled={busy || generating || changed}>
           {t(busy ? L('Processing…', 'Đang xử lý…') : action.confirmLabel ?? L('Confirm', 'Xác nhận'))}
         </Button>
-      </div>
+      </div>}
     </form>
   </Modal>;
 }
