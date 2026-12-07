@@ -1,3 +1,4 @@
+import { FloorKeyRack, RoomRegistrationEditor } from './floor-key-rack';
 import { RoomCollection, RoomAtelierEditor } from './room-atelier';
 import { PropertyPassport, ConciergeLetters } from './property-passport';
 import { InventoryDateCockpit } from './inventory-date-cockpit';
@@ -152,23 +153,32 @@ function RoomTypes() {
 function Physical() {
   const d = useData<Row[]>('/admin/physical-rooms');
   const o = useOps(d.reload);
-  return <Frame path="/physical-rooms" reload={() => {
-    d.reload();
-  }} action={<Button icon="plus" onClick={() => o.action(L('Add physical room', 'Thêm phòng vật lý'), '/admin/physical-rooms', 'POST', [field('number', 'Room number', 'Số phòng', { maxLength: 20 }), field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', optionSource: 'room-types' }), field('floor', 'Floor', 'Tầng', { kind: 'number', min: 0, max: 200 })])}>
+  const add = () => {
+    const fields = [
+      field('number', 'Room number', 'Số phòng', { maxLength: 20 }),
+      field('roomTypeCode', 'Room type', 'Hạng phòng', { kind: 'select', optionSource: 'room-types' }),
+      field('floor', 'Floor', 'Tầng', { kind: 'number', min: 0, max: 200 }),
+    ];
+    o.open({
+      title: L('Add physical room', 'Thêm phòng vật lý'),
+      fields,
+      renderEditor: context => <RoomRegistrationEditor {...context} />,
+      run: v => o.api('/admin/physical-rooms', { method: 'POST', body: own(v, fields) }),
+    });
+  };
+  const toggle = (r: Row) => o.action(
+    L('Update room availability', 'Cập nhật mở bán'),
+    `/admin/physical-rooms/${pathId(r.number)}`,
+    'PATCH', [], () => ({ sellable: !r.sellable }),
+    r.sellable
+      ? L(`Stop selling room ${str(r.number)}? Existing reservations may prevent this action.`, `Ngừng bán phòng ${str(r.number)}? Đặt phòng hiện tại có thể ngăn thao tác này.`)
+      : L(`Enable room ${str(r.number)} for new bookings?`, `Mở bán phòng ${str(r.number)} cho đặt phòng mới?`),
+    Boolean(r.sellable),
+  );
+  return <Frame path="/physical-rooms" reload={d.reload} action={<Button icon="plus" onClick={add}>
     {o.t(L('Add room', 'Thêm phòng'))}
   </Button>}>
-    <DataState {...d}>
-      <Card>
-        <Table pinnedFirst data={rows(d.data)} columns={[
-          col('number', 'Room', 'Phòng'),
-          col('floor', 'Floor', 'Tầng'),
-          col('type', 'Room type', 'Hạng phòng', r => roomName(obj(r.roomType), o.vi)),
-          statusCol('cleaningStatus', 'Housekeeping', 'Buồng phòng'),
-          col('sellable', 'Sellable', 'Mở bán', r => o.t(r.sellable ? L('Yes', 'Có') : L('No', 'Không'))),
-          col('actions', 'Actions', 'Thao tác', r => <Act label={r.sellable ? L('Stop selling', 'Ngừng bán') : L('Enable selling', 'Mở bán')} onClick={() => o.action(L('Update room availability', 'Cập nhật mở bán'), `/admin/physical-rooms/${pathId(r.number)}`, 'PATCH', [], () => ({ sellable: !r.sellable }), r.sellable ? L(`Stop selling room ${str(r.number)}? Existing reservations may prevent this action.`, `Ngừng bán phòng ${str(r.number)}? Đặt phòng hiện tại có thể ngăn thao tác này.`) : L(`Enable room ${str(r.number)} for new bookings?`, `Mở bán phòng ${str(r.number)} cho đặt phòng mới?`))} />)
-        ]} />
-      </Card>
-    </DataState>
+    <FloorKeyRack data={d} onToggle={toggle} />
     {o.dialog}
   </Frame>;
 }
