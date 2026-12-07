@@ -1,3 +1,4 @@
+import { CommercialStudio, VoucherEditor, ServiceAtelierEditor } from './commercial-studio';
 import { FloorKeyRack, RoomRegistrationEditor } from './floor-key-rack';
 import { RoomCollection, RoomAtelierEditor } from './room-atelier';
 import { PropertyPassport, ConciergeLetters } from './property-passport';
@@ -15,7 +16,7 @@ import { AssignRoomDialog } from './assign-room-dialog';
 import { RemoteSelect } from '../components/remote-select';
 import { LoadingRegion, Skeleton } from '../components/skeleton';
 import { mergePricingRates } from '../lib/pricing-table';
-import { displayPickerValue, hotelNow, nextPickerValue } from '../lib/date-picker';
+import { hotelNow, nextPickerValue } from '../lib/date-picker';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LedgerPagination } from '../components/ledger-pagination';
 import { ExtendStayDialog } from './extend-stay-dialog';
@@ -33,10 +34,6 @@ const dateFields = () => [field('checkIn', 'Check-in', 'Nhận phòng', { kind: 
 const statusCol = (key: string, en: string, vi: string) => col(key, en, vi, r => <StatusValue value={r[key]} />);
 const cashCol = (key: string, en: string, vi: string) => col(key, en, vi, r => <Cash value={r[key]} />);
 const dateCol = (key: string, en: string, vi: string) => col(key, en, vi, r => key.endsWith('At') && str(r[key]) && Number.isFinite(new Date(str(r[key])).valueOf()) ? displayDate(hotelNow(new Date(str(r[key])))) : displayDate(r[key]));
-const dateTimeCol = (key: string, en: string, vi: string) => col(key, en, vi, r => {
-  const instant = new Date(str(r[key]));
-  return Number.isFinite(instant.valueOf()) ? displayPickerValue(hotelNow(instant), true) : '—';
-});
 const roomName = (r: Row, vi: boolean) => str(r[vi ? 'nameVi' : 'nameEn']) || str(r.nameEn) || str(r.code);
 const own = (v: Values, fields: Field[]) => Object.fromEntries(fields.filter(f => v[f.key] !== '' || f.required !== false).map(f => [f.key, (f.kind === 'number' || f.kind === 'money') ? Number(v[f.key]) : f.kind === 'datetime-local' ? new Date(`${v[f.key]}+07:00`).toISOString() : v[f.key]]));
 function useOps(reload: () => void) {
@@ -561,7 +558,7 @@ function Housekeeping() {
         {['DIRTY', 'CLEAN', 'INSPECTED'].map(s => <Metric key={s} className={`hk-metric hk-metric-${s.toLowerCase()}`} label={o.t(L(s === 'DIRTY' ? 'Dirty' : s === 'CLEAN' ? 'Clean' : 'Inspected', s === 'DIRTY' ? 'Cần dọn' : s === 'CLEAN' ? 'Đã dọn' : 'Đã kiểm tra'))} value={rows(d.data).filter(r => r.cleaningStatus === s).length} icon={housekeepingIcon(s)} />)}
       </div>
       <Card>
-        <div className="table-toolbar"><NativeSelect label={o.t(L('Cleaning status', 'Tình trạng vệ sinh'))} value={filter} choices={[{ value: '', label: o.t(L('All statuses', 'Tất cả trạng thái')) }, ...['DIRTY', 'CLEAN', 'INSPECTED'].map(value => ({ value, label: o.t(value === 'DIRTY' ? L('Dirty', 'Cần dọn') : value === 'CLEAN' ? L('Clean', 'Đã dọn') : L('Inspected', 'Đã kiểm tra')) }))]} onChange={e => setFilter(e.target.value)} /><SearchBox value={room} onChange={value => { setRoom(value); setExactRoom(false); }} placeholder={o.t(L('Room number', 'Số phòng'))} /><Button variant="secondary" onClick={() => { setFilter(''); setRoom(''); setExactRoom(false); }}>{o.t(L('Clear filter', 'Bỏ lọc'))}</Button></div>
+        <div className="table-toolbar housekeeping-filters"><NativeSelect label={o.t(L('Cleaning status', 'Tình trạng vệ sinh'))} value={filter} choices={[{ value: '', label: o.t(L('All statuses', 'Tất cả trạng thái')) }, ...['DIRTY', 'CLEAN', 'INSPECTED'].map(value => ({ value, label: o.t(value === 'DIRTY' ? L('Dirty', 'Cần dọn') : value === 'CLEAN' ? L('Clean', 'Đã dọn') : L('Inspected', 'Đã kiểm tra')) }))]} onChange={e => setFilter(e.target.value)} /><SearchBox value={room} onChange={value => { setRoom(value); setExactRoom(false); }} placeholder={o.t(L('Room number', 'Số phòng'))} /><Button variant="secondary" onClick={() => { setFilter(''); setRoom(''); setExactRoom(false); }}>{o.t(L('Clear filter', 'Bỏ lọc'))}</Button></div>
         <Table pinnedFirst resetKey={`${filter}:${room}`} data={rows(d.data).filter(r => (!filter || r.cleaningStatus === filter) && (!room || (exactRoom ? str(r.number) === room : str(r.number).toLowerCase().includes(room.toLowerCase()))))} columns={[
           col('number', 'Room', 'Phòng'),
           col('floor', 'Floor', 'Tầng'),
@@ -604,15 +601,33 @@ function Promotions() {
   ];
   const promotionPath = (r: Row) => `/admin/promotions/${pathId(r.code)}`;
   const servicePath = (r: Row) => `/admin/promotions/services/${pathId(r.code)}`;
-  const serviceName = (r: Row) => (o.vi ? str(r.nameVi) : '') || str(r.name);
-  const serviceUnit = (r: Row) => (o.vi ? str(r.unitVi) : '') || str(r.unit);
+  const savePromotion = (r?: Row) => {
+    const fields = promotionFields(r);
+    o.open({
+      title: r ? L('Edit promotion', 'Chỉnh sửa ưu đãi') : L('Create promotion', 'Tạo ưu đãi'),
+      fields,
+      renderEditor: context => <VoucherEditor {...context} record={r} />,
+      run: v => o.api(r ? promotionPath(r) : '/admin/promotions', {
+        method: r ? 'PATCH' : 'POST',
+        body: own(v, fields),
+      }),
+    });
+  };
   const saveService = (r?: Row) => {
     const fields = serviceFields(r);
-    o.action(r ? L('Edit extra service', 'Chỉnh sửa dịch vụ') : L('Create extra service', 'Tạo dịch vụ'), r ? servicePath(r) : '/admin/promotions/services', r ? 'PATCH' : 'POST', fields, v => ({
-      ...own(v, fields),
-      // Empty optional fields must be sent as null to clear saved values.
-      ...Object.fromEntries(['nameVi', 'unitVi', 'eyebrowEn', 'eyebrowVi', 'descriptionEn', 'descriptionVi', 'imageUrl'].map(key => [key, str(v[key]).trim() || null])),
-    }));
+    o.open({
+      title: r ? L('Edit extra service', 'Chỉnh sửa dịch vụ') : L('Create extra service', 'Tạo dịch vụ'),
+      fields,
+      renderEditor: context => <ServiceAtelierEditor {...context} record={r} />,
+      run: v => o.api(r ? servicePath(r) : '/admin/promotions/services', {
+        method: r ? 'PATCH' : 'POST',
+        body: {
+          ...own(v, fields),
+          // Empty optional fields must be sent as null to clear saved values.
+          ...Object.fromEntries(['nameVi', 'unitVi', 'eyebrowEn', 'eyebrowVi', 'descriptionEn', 'descriptionVi', 'imageUrl'].map(key => [key, str(v[key]).trim() || null])),
+        },
+      }),
+    });
   };
   const remove = (r: Row, service: boolean) => {
     const name = str(r.name) || rcode(r);
@@ -623,41 +638,12 @@ function Promotions() {
       run: () => o.api(service ? servicePath(r) : promotionPath(r), { method: 'DELETE' }),
     }));
   };
-  const active = (r: Row) => o.t(r.isActive ? L('Yes', 'Có') : L('No', 'Không'));
   return <Frame path="/promotions" reload={d.reload}>
-    <DataState {...d}>
-      <Card title={o.t(L('Promotion codes', 'Mã ưu đãi'))} action={o.manager && <Button icon="plus" onClick={() => o.action(L('Create promotion', 'Tạo ưu đãi'), '/admin/promotions', 'POST', promotionFields())}>{o.t(L('Add promotion', 'Thêm ưu đãi'))}</Button>}>
-        <Table data={rows(d.data?.promotions)} columns={[
-          col('code', 'Code', 'Mã'),
-          col('discountPercent', 'Discount (%)', 'Giảm (%)'),
-          dateTimeCol('startsAt', 'Start', 'Bắt đầu'),
-          dateTimeCol('endsAt', 'End', 'Kết thúc'),
-          col('usageCount', 'Used', 'Đã dùng'),
-          col('usageLimit', 'Limit', 'Giới hạn'),
-          col('isActive', 'Active', 'Hoạt động', active),
-          ...(o.manager ? [col('actions', 'Actions', 'Thao tác', r => <RowActions>
-            <IconAction name="edit" label={o.t(L('Edit', 'Sửa'))} onClick={() => o.action(L('Edit promotion', 'Chỉnh sửa ưu đãi'), promotionPath(r), 'PATCH', promotionFields(r), undefined, L(`Promotion code: ${rcode(r)} (cannot be changed).`, `Mã ưu đãi: ${rcode(r)} (không thể thay đổi).`))} />
-            <IconAction name="trash" danger label={o.t(L('Delete', 'Xóa'))} onClick={() => remove(r, false)} />
-          </RowActions>)] : []),
-        ]} />
-      </Card>
-      <Card title={o.t(L('Extra services', 'Dịch vụ bổ sung'))} action={o.manager && <Button icon="plus" onClick={() => saveService()}>{o.t(L('Add service', 'Thêm dịch vụ'))}</Button>}>
-        <Table data={rows(d.data?.extraServices)} columns={[
-          col('code', 'Code', 'Mã'),
-          col('name', 'Name', 'Tên', serviceName),
-          col('unit', 'Unit', 'Đơn vị', serviceUnit),
-          cashCol('priceVnd', 'Price', 'Giá'),
-          col('isActive', 'Active', 'Hoạt động', active),
-          ...(o.manager ? [col('actions', 'Actions', 'Thao tác', r => <RowActions>
-            <IconAction name="edit" label={o.t(L('Edit', 'Sửa'))} onClick={() => saveService(r)} />
-            <IconAction name="trash" danger label={o.t(L('Delete', 'Xóa'))} onClick={() => remove(r, true)} />
-          </RowActions>)] : []),
-        ]} />
-      </Card>
-    </DataState>
+    <CommercialStudio data={d} manager={o.manager} onAddOffer={() => savePromotion()} onEditOffer={savePromotion} onAddService={() => saveService()} onEditService={saveService} onDelete={remove} />
     {o.dialog}
   </Frame>;
 }
+
 function Reports() {
   const { t } = useLocale();
   const [range, setRange] = useState(() => { const from = routeDate('from', today().slice(0, 7) + '-01'); const to = routeDate('to', plusDays(today(), 1)); return to > from ? { from, to } : { from: today().slice(0, 7) + '-01', to: plusDays(today(), 1) }; });

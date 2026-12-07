@@ -5153,3 +5153,18 @@ body,
   --folio-refund-bg: #452f2e;
   --folio-refund-line: #865752;
 }
+
+/* Housekeeping: align the actual controls, not the label + control block. */
+.table-toolbar.housekeeping-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  align-items: end;
+}
+.housekeeping-filters > .search-box { width: 100%; min-width: 0; }
+.housekeeping-filters > .search-box,
+.housekeeping-filters > .btn,
+.housekeeping-filters > .form-field .control-button { height: 44px; min-height: 44px; }
+@media (max-width: 760px) {
+  .table-toolbar.housekeeping-filters { grid-template-columns: minmax(0, 1fr); }
+  .housekeeping-filters > .btn { justify-self: start; }
+}

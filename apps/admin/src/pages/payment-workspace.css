@@ -583,3 +583,9 @@
     flex-wrap: wrap;
   }
 }
+
+/* Online payment filter: retain the accessible select name, hide its visual label. */
+.finance-filters.online > .form-field > .form-label { display: none; }
+.finance-filters.online { align-items: center; }
+.finance-filters.online > .search-box,
+.finance-filters.online > .form-field .control-button { height: 44px; min-height: 44px; }
