@@ -1,0 +1,590 @@
+/* Staff & roles only. Shared UI primitives and theme tokens remain unchanged. */
+
+.sp-page {
+  min-width: 0;
+}
+
+.sp-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.sp-metric {
+  display: grid;
+  gap: 14px;
+  text-align: left;
+  padding: 18px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  min-width: 0;
+  cursor: pointer;
+}
+
+.sp-metric-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sp-metric-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  color: var(--forest);
+  background: var(--gold-soft);
+}
+
+.sp-metric > strong {
+  font-size: 29px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.sp-active .sp-metric-icon, .sp-active > strong {
+  color: var(--success);
+}
+
+.sp-active .sp-metric-icon {
+  background: var(--success-soft);
+}
+
+.sp-pending .sp-metric-icon, .sp-pending > strong {
+  color: var(--warning);
+}
+
+.sp-pending .sp-metric-icon {
+  background: var(--warning-soft);
+}
+
+.sp-locked .sp-metric-icon, .sp-locked > strong {
+  color: var(--danger);
+}
+
+.sp-locked .sp-metric-icon {
+  background: var(--danger-soft);
+}
+
+.sp-metric.is-selected {
+  border-color: var(--gold);
+  box-shadow: inset 0 -3px var(--gold);
+}
+
+.sp-directory {
+  display: grid;
+  grid-template-columns: minmax(185px, 23%) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.sp-rail {
+  min-width: 0;
+  display: grid;
+  gap: 13px;
+}
+
+.sp-kicker {
+  color: var(--forest);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+
+.sp-rail h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.sp-role-nav {
+  display: grid;
+  gap: 8px;
+}
+
+.sp-role-nav > button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  background: var(--field);
+  color: var(--ink);
+  padding: 11px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sp-role-nav > button svg {
+  color: var(--forest);
+}
+
+.sp-role-nav > button.is-selected, .sp-role-choice.is-selected, .sp-comparison-card.is-selected {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.sp-role-nav > button strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-management {
+  margin-top: 7px;
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+  display: grid;
+  gap: 9px;
+}
+
+.sp-management > svg {
+  color: var(--forest);
+}
+
+.sp-management p, .sp-management small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+  margin: 0;
+}
+
+.sp-list-panel {
+  min-width: 0;
+}
+
+.sp-toolbar {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(160px, .7fr) auto;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.sp-toolbar .search-box {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.sp-toolbar .form-field {
+  min-width: 0;
+}
+
+.sp-toolbar .search-box, .sp-toolbar > .btn, .sp-toolbar .control-button {
+  height: 44px;
+  min-height: 44px;
+}
+
+.sp-list {
+  display: grid;
+  gap: 8px;
+}
+
+.sp-list-head, .sp-staff-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, .85fr) minmax(0, .85fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+
+.sp-list-head {
+  text-transform: uppercase;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: .055em;
+  font-weight: 600;
+}
+
+.sp-staff-row {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-alt);
+  min-width: 0;
+}
+
+.sp-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sp-member > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sp-member strong {
+  font-size: 14px;
+}
+
+.sp-member small, .sp-actions small {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sp-avatar {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold);
+  color: var(--forest);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.sp-role-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.sp-role-label svg {
+  flex: none;
+  color: var(--forest);
+}
+
+.sp-staff-row .status-badge {
+  white-space: normal;
+}
+
+.sp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.sp-actions .btn {
+  min-height: 34px;
+  padding: 7px 9px;
+  font-size: 12px;
+  white-space: normal;
+  text-align: left;
+}
+
+.sp-skeleton-row {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.sp-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.sp-editor-fields {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+}
+
+.sp-role-fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0 0;
+  border: 0;
+}
+
+.sp-role-fieldset legend {
+  padding: 0;
+}
+
+.sp-role-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.sp-role-choice {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+  text-align: left;
+  color: var(--ink);
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.sp-choice-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--forest);
+}
+
+.sp-choice-mark {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.sp-role-choice.is-selected .sp-choice-mark {
+  border-color: var(--gold);
+}
+
+.sp-role-choice strong {
+  font-size: 13px;
+}
+
+.sp-role-choice small, .sp-passport small, .sp-access-diff small, .sp-comparison-card small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.sp-passport {
+  display: grid;
+  gap: 15px;
+  border: 1px solid var(--gold);
+  background: var(--surface-alt);
+  border-radius: var(--radius-md);
+  padding: 17px;
+  min-width: 0;
+}
+
+.sp-passport-identity {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.sp-passport-identity .sp-avatar {
+  width: 64px;
+  height: 64px;
+  font-size: 22px;
+  margin-bottom: 5px;
+}
+
+.sp-passport-role {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.sp-passport-role svg {
+  color: var(--forest);
+  flex: none;
+}
+
+.sp-passport-role > div {
+  display: grid;
+  gap: 4px;
+}
+
+.sp-scope {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.sp-scope strong {
+  font-size: 12px;
+}
+
+.sp-module-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.sp-module-tags span {
+  padding: 4px 7px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.sp-scope-line, .sp-diff-add, .sp-diff-remove {
+  display: flex;
+  gap: 7px;
+  align-items: start;
+}
+
+.sp-scope-line svg, .sp-diff-add svg, .sp-diff-remove svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.sp-scope-line svg, .sp-diff-add {
+  color: var(--success);
+}
+
+.sp-diff-remove {
+  color: var(--danger);
+}
+
+.sp-passport-foot {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  justify-items: start;
+}
+
+.sp-note {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+  padding: 10px;
+  background: var(--surface-alt);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.sp-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--forest);
+}
+
+.sp-role-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.sp-comparison-card {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  font-size: 13px;
+}
+
+.sp-comparison-card svg {
+  color: var(--forest);
+}
+
+.sp-access-diff {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  background: var(--surface-alt);
+  font-size: 12px;
+}
+
+.sp-confirm {
+  display: grid;
+  gap: 16px;
+}
+
+.sp-confirm p {
+  margin: 0;
+  line-height: 1.65;
+}
+
+.sp-metric:focus-visible, .sp-role-nav button:focus-visible, .sp-role-choice:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.sp-metric:disabled, .sp-role-nav button:disabled, .sp-role-choice:disabled {
+  cursor: not-allowed;
+  opacity: .75;
+}
+
+@media (max-width: 1350px) {
+  .sp-list-head {
+    display: none;
+  }
+  .sp-staff-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, .8fr);
+    gap: 12px;
+  }
+  .sp-actions {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 1080px) {
+  .sp-directory {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sp-role-nav {
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  }
+  .sp-management {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+  }
+  .sp-management p, .sp-management small, .sp-management strong {
+    grid-column: 2;
+  }
+  .sp-metric {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 760px) {
+  .sp-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sp-toolbar, .sp-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sp-staff-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sp-actions {
+    justify-content: flex-start;
+  }
+}
+
+.sp-skeleton-avatar {
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.sp-skeleton-content {
+  height: 42px;
+}
