@@ -1,3 +1,4 @@
+import { housekeepingActions, housekeepingActionLabel, housekeepingActionDetail, housekeepingStatusLabel } from './housekeeping-workflow';
 import { CommercialStudio, VoucherEditor, ServiceAtelierEditor } from './commercial-studio';
 import { FloorKeyRack, RoomRegistrationEditor } from './floor-key-rack';
 import { RoomCollection, RoomAtelierEditor } from './room-atelier';
@@ -546,26 +547,95 @@ function Payments() {
 }
 const housekeepingIcon = (status: string) => status === 'CLEAN' ? 'sparkles' : status === 'INSPECTED' ? 'shield' : 'info';
 function Housekeeping() {
+  const { user } = useAdminAuth();
   const [filter, setFilter] = useState(() => ['DIRTY', 'CLEAN', 'INSPECTED'].includes(routeQuery('status')) ? routeQuery('status') : '');
   const [room, setRoom] = useState(() => routeQuery('room'));
   const [exactRoom, setExactRoom] = useState(() => Boolean(routeQuery('room')));
-  useEffect(() => { const handler = () => { const status = routeQuery('status'); setFilter(['DIRTY', 'CLEAN', 'INSPECTED'].includes(status) ? status : ''); setRoom(routeQuery('room')); setExactRoom(Boolean(routeQuery('room'))); }; window.addEventListener('dgh:route-target', handler); return () => window.removeEventListener('dgh:route-target', handler); }, []);
+  useEffect(() => {
+    const handler = () => {
+      const status = routeQuery('status');
+      setFilter(['DIRTY', 'CLEAN', 'INSPECTED'].includes(status) ? status : '');
+      setRoom(routeQuery('room'));
+      setExactRoom(Boolean(routeQuery('room')));
+    };
+    window.addEventListener('dgh:route-target', handler);
+    return () => window.removeEventListener('dgh:route-target', handler);
+  }, []);
   const d = useData<Row[]>('/admin/housekeeping');
   const o = useOps(d.reload);
+  const role = user?.role;
+  const statuses = ['DIRTY', 'CLEAN', 'INSPECTED'];
+  const disabled = d.refreshing || d.refreshFailed || d.loading || Boolean(o.actionState);
+  const filtered = rows(d.data).filter(r =>
+    (!filter || r.cleaningStatus === filter) &&
+    (!room || (exactRoom ? str(r.number) === room : str(r.number).toLowerCase().includes(room.toLowerCase()))),
+  );
   return <Frame path="/housekeeping" reload={d.reload}>
     <DataState {...d}>
       <div className="metric-grid three">
-        {['DIRTY', 'CLEAN', 'INSPECTED'].map(s => <Metric key={s} className={`hk-metric hk-metric-${s.toLowerCase()}`} label={o.t(L(s === 'DIRTY' ? 'Dirty' : s === 'CLEAN' ? 'Clean' : 'Inspected', s === 'DIRTY' ? 'Cần dọn' : s === 'CLEAN' ? 'Đã dọn' : 'Đã kiểm tra'))} value={rows(d.data).filter(r => r.cleaningStatus === s).length} icon={housekeepingIcon(s)} />)}
+        {statuses.map(s => <Metric
+          key={s}
+          className={`hk-metric hk-metric-${s.toLowerCase()}`}
+          label={o.t(housekeepingStatusLabel(s))}
+          value={rows(d.data).filter(r => r.cleaningStatus === s).length}
+          icon={housekeepingIcon(s)}
+        />)}
       </div>
-      <Card>
-        <div className="table-toolbar housekeeping-filters"><NativeSelect label={o.t(L('Cleaning status', 'Tình trạng vệ sinh'))} value={filter} choices={[{ value: '', label: o.t(L('All statuses', 'Tất cả trạng thái')) }, ...['DIRTY', 'CLEAN', 'INSPECTED'].map(value => ({ value, label: o.t(value === 'DIRTY' ? L('Dirty', 'Cần dọn') : value === 'CLEAN' ? L('Clean', 'Đã dọn') : L('Inspected', 'Đã kiểm tra')) }))]} onChange={e => setFilter(e.target.value)} /><SearchBox value={room} onChange={value => { setRoom(value); setExactRoom(false); }} placeholder={o.t(L('Room number', 'Số phòng'))} /><Button variant="secondary" onClick={() => { setFilter(''); setRoom(''); setExactRoom(false); }}>{o.t(L('Clear filter', 'Bỏ lọc'))}</Button></div>
-        <Table pinnedFirst resetKey={`${filter}:${room}`} data={rows(d.data).filter(r => (!filter || r.cleaningStatus === filter) && (!room || (exactRoom ? str(r.number) === room : str(r.number).toLowerCase().includes(room.toLowerCase()))))} columns={[
+      <Card className="housekeeping-board">
+        <div className="table-toolbar housekeeping-filters">
+          <NativeSelect
+            label={o.t(L('Cleaning status', 'Tình trạng vệ sinh'))}
+            value={filter}
+            choices={[
+              { value: '', label: o.t(L('All statuses', 'Tất cả trạng thái')) },
+              ...statuses.map(value => ({ value, label: o.t(housekeepingStatusLabel(value)) })),
+            ]}
+            onChange={e => setFilter(e.target.value)}
+          />
+          <SearchBox value={room} onChange={value => { setRoom(value); setExactRoom(false); }} placeholder={o.t(L('Room number', 'Số phòng'))} />
+          <Button variant="secondary" onClick={() => { setFilter(''); setRoom(''); setExactRoom(false); }}>
+            {o.t(L('Clear filter', 'Bỏ lọc'))}
+          </Button>
+        </div>
+        {d.refreshFailed && <p className="hk-workflow-note" role="alert">
+          <Icon name="info" size={15} />
+          {o.t(L('Unable to refresh room status. Refresh before making changes.', 'Không thể cập nhật trạng thái phòng. Hãy tải lại trước khi thao tác.'))}
+        </p>}
+        <Table pinnedFirst resetKey={`${filter}:${room}`} data={filtered} columns={[
           col('number', 'Room', 'Phòng'),
           col('floor', 'Floor', 'Tầng'),
-          statusCol('cleaningStatus', 'Status', 'Trạng thái'),
-          col('actions', 'Actions', 'Thao tác', r => <RowActions>
-            {(r.cleaningStatus === 'DIRTY' ? ['CLEAN'] : r.cleaningStatus === 'CLEAN' ? ['DIRTY', 'INSPECTED'] : ['DIRTY']).map(s => <Button key={s} type="button" variant="secondary" className={`hk-action hk-action-${s.toLowerCase()}`} icon={housekeepingIcon(s)} onClick={() => o.action(L('Update housekeeping', 'Cập nhật buồng phòng'), `/admin/housekeeping/rooms/${pathId(r.number)}`, 'PATCH', [], () => ({ status: s }), L(`Mark room ${str(r.number)} as ${s.toLowerCase()}?`, `Xác nhận phòng ${str(r.number)} ${s === 'CLEAN' ? 'đã dọn' : s === 'INSPECTED' ? 'đã kiểm tra' : 'cần dọn'}?`))}>{o.t(s === 'CLEAN' ? L('Mark clean', 'Đã dọn') : s === 'INSPECTED' ? L('Inspect', 'Đã kiểm tra') : L('Mark dirty', 'Cần dọn'))}</Button>)}
-          </RowActions>)
+          col('cleaningStatus', 'Status', 'Trạng thái', r => <Badge tone={r.cleaningStatus === 'DIRTY' ? 'danger' : r.cleaningStatus === 'CLEAN' ? 'info' : r.cleaningStatus === 'INSPECTED' ? 'success' : 'neutral'}>
+            {o.t(housekeepingStatusLabel(r.cleaningStatus))}
+          </Badge>),
+          col('actions', 'Actions', 'Thao tác', r => {
+            const actions = housekeepingActions(r.cleaningStatus, role);
+            if (!actions.length) {
+              return <span className="hk-workflow-note">
+                <Icon name={role === 'HOUSEKEEPING' && r.cleaningStatus === 'CLEAN' ? 'shield' : 'info'} size={15} />
+                {o.t(role === 'HOUSEKEEPING' && r.cleaningStatus === 'CLEAN'
+                  ? L('Awaiting manager inspection', 'Chờ quản lý kiểm tra')
+                  : L('No available actions', 'Không có thao tác khả dụng'))}
+              </span>;
+            }
+            return <RowActions>
+              {actions.map(status => <Button
+                key={status}
+                type="button"
+                variant="secondary"
+                className={`hk-action hk-action-${status.toLowerCase()}`}
+                icon={housekeepingIcon(status)}
+                disabled={disabled}
+                onClick={() => o.action(
+                  housekeepingActionLabel(r.cleaningStatus, status),
+                  `/admin/housekeeping/rooms/${pathId(r.number)}`,
+                  'PATCH',
+                  [],
+                  () => ({ status, expectedStatus: r.cleaningStatus }),
+                  housekeepingActionDetail(str(r.number), r.cleaningStatus, status),
+                )}
+              >{o.t(housekeepingActionLabel(r.cleaningStatus, status))}</Button>)}
+            </RowActions>;
+          }),
         ]} />
       </Card>
     </DataState>

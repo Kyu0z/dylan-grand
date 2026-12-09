@@ -114,6 +114,11 @@ export class UpdateHousekeepingDto {
   @ApiProperty({ enum: ['DIRTY', 'CLEAN', 'INSPECTED'], example: 'CLEAN' })
   @IsIn(['DIRTY', 'CLEAN', 'INSPECTED'])
   status!: 'DIRTY' | 'CLEAN' | 'INSPECTED';
+
+  @ApiPropertyOptional({ enum: ['DIRTY', 'CLEAN', 'INSPECTED'] })
+  @IsOptional()
+  @IsIn(['DIRTY', 'CLEAN', 'INSPECTED'])
+  expectedStatus?: 'DIRTY' | 'CLEAN' | 'INSPECTED';
 }
 
 export class CreateStaffDto {

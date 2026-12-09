@@ -1,5 +1,5 @@
 import { createWithCode, normalizeCatalogCode } from './catalog-code';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { SearchDatesDto, SetDailyRateDto, SetRoomTypeDto, PatchRoomTypeDto, PatchPhysicalRoomDto } from './contracts';
@@ -88,21 +88,44 @@ export class HotelService {
       return tx.physicalRoom.update({ where: { number }, data: dto });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
-  async updateCleaning(number: string, dto: UpdateHousekeepingDto, actorId: string) {
+  async updateCleaning(number: string, dto: UpdateHousekeepingDto, actorId: string, actorRole: string) {
+    const manager = actorRole === 'ADMIN' || actorRole === 'MANAGER';
+    if (!manager && actorRole !== 'HOUSEKEEPING') {
+      throw new ForbiddenException('Insufficient role permissions.');
+    }
     const room = await this.physicalRoom(number);
     const old = room.cleaningStatus;
-    const valid = old === dto.status ||
+    if (dto.expectedStatus !== undefined && dto.expectedStatus !== old) {
+      throw new ConflictException('Data changed concurrently. Please try again.');
+    }
+    const valid =
       (old === 'DIRTY' && dto.status === 'CLEAN') ||
-      (old === 'CLEAN' && dto.status === 'INSPECTED') ||
-      (dto.status === 'DIRTY');
-    if (!valid)
+      (old === 'CLEAN' && (dto.status === 'DIRTY' || dto.status === 'INSPECTED')) ||
+      (old === 'INSPECTED' && dto.status === 'DIRTY');
+    if (!valid) {
       throw new ConflictException(`Invalid housekeeping transition ${old} → ${dto.status}.`);
+    }
+    if (old === 'CLEAN' && !manager) {
+      throw new ForbiddenException('Insufficient role permissions.');
+    }
     return this.db.$transaction(async (tx) => {
-      const changed = await tx.physicalRoom.updateMany({ where: { number, cleaningStatus: old }, data: { cleaningStatus: dto.status } });
-      if (!changed.count)
+      const changed = await tx.physicalRoom.updateMany({
+        where: { id: room.id, cleaningStatus: old, updatedAt: room.updatedAt },
+        data: { cleaningStatus: dto.status },
+      });
+      if (!changed.count) {
         throw new ConflictException('Data changed concurrently. Please try again.');
-      await tx.auditLog.create({ data: { actorId, operation: 'HOUSEKEEPING_STATUS', entity: 'PhysicalRoom', entityId: room.id, detail: { from: old, to: dto.status } } });
-      return tx.physicalRoom.findUniqueOrThrow({ where: { number } });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          operation: 'HOUSEKEEPING_STATUS',
+          entity: 'PhysicalRoom',
+          entityId: room.id,
+          detail: { from: old, to: dto.status, actorRole },
+        },
+      });
+      return tx.physicalRoom.findUniqueOrThrow({ where: { id: room.id } });
     });
   }
   housekeeping() { return this.db.physicalRoom.findMany({ select: { number: true, floor: true, cleaningStatus: true, sellable: true }, orderBy: { number: 'asc' } }); }

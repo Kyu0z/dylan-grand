@@ -4881,7 +4881,7 @@ body,
   flex: 0 0 auto;
 }
 
-/* Three housekeeping actions retain the original transition matrix. */
+/* Housekeeping actions use role-specific workflow transitions. */
 .hk-action.btn {
   --hk-ink: var(--ink);
   --hk-bg: var(--surface-alt);
@@ -5168,3 +5168,25 @@ body,
   .table-toolbar.housekeeping-filters { grid-template-columns: minmax(0, 1fr); }
   .housekeeping-filters > .btn { justify-self: start; }
 }
+
+/* Keep the housekeeping columns stable as available actions change. */
+.housekeeping-board .data-table {
+  table-layout: fixed;
+  min-width: 720px;
+}
+.housekeeping-board .data-table tr > :nth-child(1) { width: 16%; }
+.housekeeping-board .data-table tr > :nth-child(2) { width: 12%; }
+.housekeeping-board .data-table tr > :nth-child(3) { width: 30%; }
+.housekeeping-board .data-table tr > :nth-child(4) { width: 42%; }
+.housekeeping-board .data-table td { white-space: normal; }
+.housekeeping-board .status-badge { white-space: normal; }
+.housekeeping-board .live-actions { justify-content: flex-start; flex-wrap: wrap; }
+.hk-workflow-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: normal;
+}
+.hk-workflow-note > svg { flex-shrink: 0; }
