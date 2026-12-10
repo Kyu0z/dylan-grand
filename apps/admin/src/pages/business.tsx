@@ -1,3 +1,5 @@
+import { GrandPerformanceFolio, ReportingPeriod, ReportFolioSkeleton } from './report-folio';
+import { initialReportPeriod, readReportMetrics, sameReportPeriod, validReportPeriod } from './report-folio-model';
 import { housekeepingActions, housekeepingActionLabel, housekeepingActionDetail, housekeepingStatusLabel } from './housekeeping-workflow';
 import { CommercialStudio, VoucherEditor, ServiceAtelierEditor } from './commercial-studio';
 import { FloorKeyRack, RoomRegistrationEditor } from './floor-key-rack';
@@ -17,12 +19,12 @@ import { AssignRoomDialog } from './assign-room-dialog';
 import { RemoteSelect } from '../components/remote-select';
 import { LoadingRegion, Skeleton } from '../components/skeleton';
 import { mergePricingRates } from '../lib/pricing-table';
-import { hotelNow, nextPickerValue } from '../lib/date-picker';
+import { hotelNow } from '../lib/date-picker';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LedgerPagination } from '../components/ledger-pagination';
 import { ExtendStayDialog } from './extend-stay-dialog';
 import { FrontDeskDetail, FrontDeskGuest, NoShowDialog, type FrontDeskTab } from './front-desk-detail';
-import { Badge, Button, Card, Icon, IconAction, Metric, Modal, NativeSelect, PageHeader, SearchBox, TablePaginationScope, TextInput } from '../components/ui';
+import { Badge, Button, Card, Icon, IconAction, Metric, Modal, NativeSelect, PageHeader, SearchBox, TablePaginationScope } from '../components/ui';
 import { useAdminAuth } from '../lib/admin-auth';
 import { L, nav, type Localized } from '../lib/domain';
 import { useLocale } from '../lib/locale';
@@ -716,49 +718,33 @@ function Promotions() {
 
 function Reports() {
   const { t } = useLocale();
-  const [range, setRange] = useState(() => { const from = routeDate('from', today().slice(0, 7) + '-01'); const to = routeDate('to', plusDays(today(), 1)); return to > from ? { from, to } : { from: today().slice(0, 7) + '-01', to: plusDays(today(), 1) }; });
+  const hotelDate = today();
+  const [range, setRange] = useState(() => initialReportPeriod({
+    from: routeDate('from', `${hotelDate.slice(0, 7)}-01`),
+    to: routeDate('to', plusDays(hotelDate, 1)),
+  }, hotelDate));
   const [filter, setFilter] = useState(range);
-  const d = useData<Row>(`/admin/reports?from=${filter.from}&to=${filter.to}`);
-  const data = d.data;
-  const metrics: [
-    string,
-    Localized,
-    boolean
-  ][] = [
-      ['availableRoomNights', L('Available room-nights', 'Đêm phòng có thể bán'), false],
-      ['soldNights', L('Booked room-nights', 'Đêm phòng đã đặt'), false],
-      ['roomRevenueVnd', L('Booked room revenue', 'Doanh thu phòng đã đặt'), true],
-      ['cashCollectedVnd', L('Net payments', 'Tiền thu ròng'), true],
-      ['noShowChargesVnd', L('No-show assessed charges', 'Khoản phải thu do không đến'), true],
-      ['occupancyPercent', L('Booked occupancy (%)', 'Công suất đặt (%)'), false],
-      ['adrVnd', L('ADR', 'ADR'), true],
-      ['revparVnd', L('RevPAR', 'RevPAR'), true]
-    ];
-  return <Frame path="/reports" reload={d.reload}>
-    <Card>
-      <form className="table-toolbar" onSubmit={e => {
-        e.preventDefault();
-        if (range.from && range.to > range.from)
-          setFilter({ ...range });
-      }}>
-        <TextInput type="date" label={t(L('From', 'Từ ngày'))} value={range.from} onChange={e => setRange(v => ({ ...v, from: e.target.value }))} />
-        <TextInput type="date" label={t(L('To (exclusive)', 'Đến (không bao gồm)'))} value={range.to} min={nextPickerValue(range.from, false)} onChange={e => setRange(v => ({ ...v, to: e.target.value }))} />
-        <Button type="submit">
-          {t(L('Apply period', 'Áp dụng kỳ'))}
-        </Button>
-      </form>
-    </Card>
-    <DataState {...d}>
-      <div className="metric-grid three">
-        {metrics.map(([key, label, money]) => <Metric key={key} label={t(label)} value={data ? (money ? <Cash value={data[key]} /> : str(data[key])) : '—'} icon="chart" />)}
-      </div>
-      <Card>
-        <p>
-          {t(L('Booked room revenue is not recognized accounting revenue. Net payments are actual recorded receipts less refunds by transaction date. No-show assessed charges are reported by confirmation date, not additional cash receipts. Occupancy uses current sellable inventory and recorded maintenance blocks.', 'Doanh thu phòng đã đặt không phải doanh thu kế toán đã ghi nhận. Tiền thu ròng là số thu thực tế trừ hoàn tiền theo ngày giao dịch. Khoản phải thu do không đến tính theo ngày xác nhận, không cộng thêm vào tiền thu ròng. Công suất dựa trên tồn phòng mở bán hiện tại và lịch bảo trì.'))}
-        </p>
-      </Card>
-    </DataState>
-  </Frame>;
+  const d = useData<Row>(`/admin/reports?from=${filter.from}&to=${filter.to}`, { keepPreviousData: false });
+  const metrics = readReportMetrics(d.data, filter);
+  return (
+    <Frame path="/reports" reload={d.reload}>
+      <ReportingPeriod draft={range} applied={filter} hotelDate={hotelDate} loading={d.loading} onChange={setRange} onApply={() => {
+        if (!validReportPeriod(range)) return;
+        if (sameReportPeriod(range, filter)) d.reload();
+        else setFilter({ ...range });
+      }} />
+      {d.loading ? <ReportFolioSkeleton /> : d.failed ? (
+        <DataState {...d}>{null}</DataState>
+      ) : metrics ? (
+        <GrandPerformanceFolio metrics={metrics} />
+      ) : (
+        <Card>
+          <p role="alert">{t(L('Report data is missing, invalid or does not match the applied period.', 'Dữ liệu báo cáo bị thiếu, không hợp lệ hoặc không khớp kỳ đã áp dụng.'))}</p>
+          <Button variant="secondary" onClick={d.reload}>{t(L('Retry', 'Thử lại'))}</Button>
+        </Card>
+      )}
+    </Frame>
+  );
 }
 export function BusinessPage({ path }: {
   path: string;
