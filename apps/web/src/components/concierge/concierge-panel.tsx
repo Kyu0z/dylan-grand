@@ -1,7 +1,6 @@
 'use client';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '@/components/icons';
@@ -27,15 +26,25 @@ type BookingPage = {
 type DirectView = 'chat' | 'rooms' | 'availability' | 'services' | 'hotel' | 'policy' | 'bookings';
 function ConciergeLogo() {
   return (
-    <Image
-      src="/images/concierge-logo.webp"
-      alt=""
-      aria-hidden="true"
-      width={48}
-      height={48}
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 48 48"
       className="dgc-logo"
-      unoptimized
-    />
+      aria-hidden="true"
+      focusable="false"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M9 6h13a17 17 0 0 1 0 34h-4l-9 5V6Z" strokeWidth={2.7} />
+      <path d="M15 12h7a11 11 0 0 1 0 22h-7" strokeWidth={2.1} />
+      <path
+        d="M24 16c.7 4.1 1.9 5.3 6 6-4.1.7-5.3 1.9-6 6-.7-4.1-1.9-5.3-6-6 4.1-.7 5.3-1.9 6-6Z"
+        fill="currentColor"
+        stroke="none"
+      />
+    </svg>
   );
 }
 export default function ConciergePanel() {

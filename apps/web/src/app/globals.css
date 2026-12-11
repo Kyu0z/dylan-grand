@@ -1182,6 +1182,9 @@ html[lang='vi'] .hero-title {
   color: var(--ink);
   border-color: var(--line);
 }
+[data-theme='night'] .site-floating-actions > .site-floating-button:not(.dgc-launcher) {
+  color: var(--gold);
+}
 [data-theme='night'] .site-floating-button:hover,
 [data-theme='night'] .site-floating-button[aria-expanded='true'] {
   background: var(--surface-2);
