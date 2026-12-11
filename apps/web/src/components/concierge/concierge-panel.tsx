@@ -51,18 +51,14 @@ export default function ConciergePanel() {
     credentials: 'omit',
     // No JWT, direct workflow data, client-supplied tools or reasoning leave this route.
     prepareSendMessagesRequest: ({ messages, body }) => {
-      let remaining = 6000;
       const history = [];
-      for (const message of messages.slice(-12).reverse()) {
+      for (const message of messages) {
         if (message.role !== 'user' && message.role !== 'assistant')
           continue;
         const text = message.parts.filter(part => part.type === 'text').map(part => part.text).join('\n');
         if (!text)
           continue;
-        if (text.length + 1 > remaining)
-          break;
-        history.unshift({ role: message.role, parts: [{ type: 'text', text: text.slice(0, 4000) }] });
-        remaining -= text.length + 1;
+        history.push({ role: message.role, parts: [{ type: 'text', text }] });
       }
       return { body: { locale: body?.locale ?? 'en', messages: history } };
     },
@@ -258,7 +254,7 @@ export default function ConciergePanel() {
         })}
      </article>)}</div>
      {busy && <p className="dgc-status" role="status">{tr('Checking details…', 'Đang kiểm tra thông tin…')}</p>}
-     {error && <div className="dgc-notice" role="alert">{tr('AI assistance is unavailable or the request was limited. Avoid entering private data. Quick actions remain available.', 'AI tạm thời không khả dụng hoặc đã giới hạn yêu cầu. Không nhập dữ liệu riêng tư. Các tiện ích nhanh vẫn hoạt động.')} <button type="button" onClick={reset}>{tr('Start again', 'Bắt đầu lại')}</button></div>}
+     {error && <div className="dgc-notice" role="alert">{error.message.includes('CONCIERGE_PROVIDER_RATE_LIMIT') ? tr('Groq has reached its usage limit. Please try again later.', 'Groq đã đạt giới hạn sử dụng. Vui lòng thử lại sau.') : tr('The AI response could not be completed. Verified results above remain available. Quick actions still work.', 'AI chưa hoàn tất câu trả lời. Kết quả đã xác minh ở trên vẫn có thể sử dụng. Các tiện ích nhanh vẫn hoạt động.')} <button type="button" onClick={clearError}>{tr('Dismiss', 'Đóng thông báo')}</button></div>}
      <div ref={bottom}/>
     </> : <>
      <button className="dgc-back" type="button" onClick={() => void go('chat')}><Icon name="arrow-left" size={16}/> {tr('Back to conversation', 'Quay lại trò chuyện')}</button>
@@ -291,7 +287,7 @@ export default function ConciergePanel() {
     </>}
    </div>
    <footer className="dgc-footer">
-    {view === 'chat' && <form className="dgc-compose" onSubmit={send}><label className="sr-only" htmlFor="dgc-message">{tr('Your message', 'Tin nhắn')}</label><textarea id="dgc-message" rows={2} maxLength={1500} value={input} placeholder={tr('How may I assist you?', 'Quý khách cần hỗ trợ gì?')} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    {view === 'chat' && <form className="dgc-compose" onSubmit={send}><label className="sr-only" htmlFor="dgc-message">{tr('Your message', 'Tin nhắn')}</label><textarea id="dgc-message" rows={2} value={input} placeholder={tr('How may I assist you?', 'Quý khách cần hỗ trợ gì?')} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
     e.preventDefault();
     e.currentTarget.form?.requestSubmit();
   } }}/>{busy ? <button type="button" className="dgc-send" onClick={() => void stop()} aria-label={tr('Stop', 'Dừng')}><span className="dgc-stop"/></button> : <button type="submit" className="dgc-send" disabled={!input.trim() || !base} aria-label={tr('Send message', 'Gửi tin nhắn')}><Icon name="arrow-up" size={21}/></button>}</form>}

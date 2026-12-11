@@ -1,9 +1,11 @@
+import { Logger } from '@nestjs/common';
 import { tool } from 'ai';
 import { z } from 'zod';
 import { HotelService } from '../../core/hotel.service';
 import { BookingService } from '../../core/booking.service';
 import { FinanceService } from '../../core/finance.service';
 import { nights } from '../../core/util';
+import { describeConciergeError } from './concierge-limits';
 const stay = z.object({
   checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -20,14 +22,15 @@ const quote = stay.extend({
 });
 export function conciergeTools(hotel: HotelService, bookings: BookingService, finance: FinanceService, signal: AbortSignal) {
   // Only published, public data. No auth tokens, customer IDs, private bookings or mutation tools.
-  let calls = 0;
-  const run = async <T>(fn: () => Promise<T>) => {
-    if (signal.aborted || ++calls > 6)
-      return { kind: 'error' as const, code: 'LIMIT' };
+  const logger = new Logger('ConciergeTools');
+  const run = async <T>(name: string, fn: () => Promise<T>) => {
+    if (signal.aborted)
+      return { kind: 'error' as const, code: 'ABORTED' };
     try {
       return await fn();
     }
-    catch {
+    catch (error) {
+      logger.warn(`${name} failed: ${describeConciergeError(error).log}`);
       return { kind: 'error' as const, code: 'UNAVAILABLE_OR_INVALID' };
     }
   };
@@ -35,7 +38,7 @@ export function conciergeTools(hotel: HotelService, bookings: BookingService, fi
     hotelInformation: tool({
       description: 'Public hotel contact information and scheduled arrival/departure times.',
       inputSchema: z.object({}),
-      execute: () => run(async () => {
+      execute: () => run('hotelInformation', async () => {
         const h = await hotel.hotel();
         return { kind: 'hotel' as const, nameEn: h.nameEn, nameVi: h.nameVi, address: h.address, email: h.email, phone: h.phone, checkInTime: h.checkInTime, checkOutTime: h.checkOutTime };
       }),
@@ -43,28 +46,28 @@ export function conciergeTools(hotel: HotelService, bookings: BookingService, fi
     roomCatalog: tool({
       description: 'Published room categories, occupancy, amenities, base price and images. Base prices are not quotes.',
       inputSchema: z.object({}),
-      execute: () => run(async () => ({
+      execute: () => run('roomCatalog', async () => ({
         kind: 'rooms' as const,
-        items: (await hotel.roomTypes(true)).slice(0, 12).map(r => ({
+        items: (await hotel.roomTypes(true)).map(r => ({
           code: r.code, nameEn: r.nameEn, nameVi: r.nameVi, maxGuests: r.maxGuests,
           sizeSqm: r.sizeSqm, baseRateVnd: r.baseRateVnd, bedsEn: r.bedsEn, bedsVi: r.bedsVi,
-          amenities: r.amenities.slice(0, 12).map(a => a.slice(0, 100)), imageUrl: r.imageUrls[0] ?? null,
+          amenities: r.amenities, imageUrl: r.imageUrls[0] ?? null,
         })),
       })),
     }),
     searchAvailability: tool({
       description: 'Check actual availability for a specific date range and occupancy. Returns flexible room-only totals, not a reservation.',
       inputSchema: stay,
-      execute: input => run(async () => {
+      execute: input => run('searchAvailability', async () => {
         nights(input.checkIn, input.checkOut);
         const data = await hotel.availability(input);
-        return { kind: 'availability' as const, ...input, roomTypes: data.roomTypes.slice(0, 12) };
+        return { kind: 'availability' as const, ...input, roomTypes: data.roomTypes };
       }),
     }),
     getBookingQuote: tool({
       description: 'Get actual quote for a published room, dates, occupants, rate plan and optional services. Does not reserve a room. Do not guess service codes.',
       inputSchema: quote,
-      execute: input => run(async () => {
+      execute: input => run('getBookingQuote', async () => {
         nights(input.checkIn, input.checkOut);
         const q = await bookings.quoteBooking(input);
         return {
@@ -78,9 +81,9 @@ export function conciergeTools(hotel: HotelService, bookings: BookingService, fi
     extraServices: tool({
       description: 'List active extra services and price per unit. Never imply a service is included in a room price.',
       inputSchema: z.object({}),
-      execute: () => run(async () => ({
+      execute: () => run('extraServices', async () => ({
         kind: 'services' as const,
-        items: (await finance.services()).filter(s => s.isActive).slice(0, 12).map(s => ({
+        items: (await finance.services()).filter(s => s.isActive).map(s => ({
           code: s.code, name: s.name, nameVi: s.nameVi, unit: s.unit, unitVi: s.unitVi,
           priceVnd: s.priceVnd, imageUrl: s.imageUrl,
         })),
@@ -89,7 +92,7 @@ export function conciergeTools(hotel: HotelService, bookings: BookingService, fi
     ratePlans: tool({
       description: 'Read active rate plans and general cancellation rules; never use them as an individual refund quote.',
       inputSchema: z.object({}),
-      execute: () => run(async () => ({ kind: 'plans' as const, items: (await hotel.ratePlans()).filter(p => p.active) })),
+      execute: () => run('ratePlans', async () => ({ kind: 'plans' as const, items: (await hotel.ratePlans()).filter(p => p.active) })),
     }),
   };
 }

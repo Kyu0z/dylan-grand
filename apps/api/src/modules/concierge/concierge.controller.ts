@@ -1,31 +1,29 @@
-import { Body, Controller, HttpException, Post, Req, Res } from '@nestjs/common';
-import type { Request, Response } from 'express';
+import { Body, Controller, HttpException, Logger, Post, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { createGroq } from '@ai-sdk/groq';
-import { streamText, stepCountIs, type ModelMessage } from 'ai';
+import { streamText, type ModelMessage } from 'ai';
 import { z } from 'zod';
 import { HotelService } from '../../core/hotel.service';
 import { BookingService } from '../../core/booking.service';
 import { FinanceService } from '../../core/finance.service';
 import { hotelToday } from '../../core/util';
-import { ConciergeBudget, containsPrivateData, MAX_CONTEXT_CHARS, MAX_MESSAGE_CHARS, MAX_STEPS } from './concierge-limits';
+import { containsPrivateData, describeConciergeError } from './concierge-limits';
 import { conciergeTools } from './concierge-tools';
 const bodySchema = z.object({
   locale: z.enum(['en', 'vi']),
   messages: z.array(z.object({
     role: z.enum(['user', 'assistant']),
-    parts: z.array(z.object({ type: z.literal('text'), text: z.string().max(4000) })).max(8),
-  })).min(1).max(12),
+    parts: z.array(z.object({ type: z.literal('text'), text: z.string() })),
+  })).min(1),
 });
 @Controller('concierge')
 export class ConciergeController {
-  private readonly budget = new ConciergeBudget();
+  private readonly logger = new Logger(ConciergeController.name);
   constructor(private readonly hotel: HotelService, private readonly bookings: BookingService, private readonly finance: FinanceService) { }
   @Post('chat')
   chat(
   @Body()
   body: unknown,
-  @Req()
-  req: Request,
   @Res()
   res: Response): void {
     if (process.env.CONCIERGE_ENABLED !== 'true' || !process.env.GROQ_API_KEY) {
@@ -43,27 +41,18 @@ export class ConciergeController {
       return m.role === 'user' ? [{ role: 'user' as const, content }] : [{ role: 'assistant' as const, content }];
     });
     const latest = history.at(-1);
-    if (!latest || latest.role !== 'user' || typeof latest.content !== 'string' || latest.content.length > MAX_MESSAGE_CHARS) {
+    if (!latest || latest.role !== 'user' || typeof latest.content !== 'string') {
       throw new HttpException('CONCIERGE_INVALID_INPUT', 400);
     }
-    const text = messages.flatMap(m => m.parts.map(p => p.text)).join('\n');
     // Public contact details may legitimately appear in an earlier assistant answer.
     if (containsPrivateData(messages.filter(m => m.role === 'user').flatMap(m => m.parts.map(p => p.text)).join('\n'))) {
       throw new HttpException('CONCIERGE_PRIVATE_DATA', 400);
     }
-    if (text.length > MAX_CONTEXT_CHARS)
-      throw new HttpException('CONCIERGE_CONTEXT_LIMIT', 400);
-    const configured = Number(process.env.CONCIERGE_DAILY_MODEL_CALLS ?? 100);
-    const dailyLimit = Number.isInteger(configured) && configured >= 4 && configured <= 1000 ? configured : 100;
-    // Do not trust arbitrary X-Forwarded-For values. On a proxy this may be a shared limit.
-    const release = this.budget.acquire(req.ip ?? req.socket.remoteAddress ?? 'unknown', dailyLimit);
-    if (!release)
-      throw new HttpException('CONCIERGE_LIMIT', 429);
     const abort = new AbortController();
-    const timeout = setTimeout(() => abort.abort(), 45000);
-    const cleanup = () => { clearTimeout(timeout); release(); };
-    res.once('finish', cleanup);
-    res.once('close', () => { abort.abort(); cleanup(); });
+    // Stop only on client disconnect (or natural completion/provider failure).
+    res.once('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Accel-Buffering', 'no');
     const provider = createGroq({ apiKey: process.env.GROQ_API_KEY });
@@ -80,21 +69,26 @@ export class ConciergeController {
         ].join('\n'),
         messages: history,
         tools: conciergeTools(this.hotel, this.bookings, this.finance, abort.signal),
-        stopWhen: stepCountIs(MAX_STEPS),
+        // The SDK otherwise defaults to a single step. Let the model finish naturally.
+        stopWhen: () => false,
         maxRetries: 0,
-        maxOutputTokens: 800,
         abortSignal: abort.signal,
       });
       result.pipeUIMessageStreamToResponse(res, {
         sendReasoning: false,
-        onError: () => 'CONCIERGE_UNAVAILABLE',
+        onError: (error) => {
+          const details = describeConciergeError(error);
+          this.logger.warn(`Concierge stream failed: ${details.log}`);
+          return details.code;
+        },
       });
     }
-    catch {
+    catch (error) {
       abort.abort();
-      cleanup();
+      const details = describeConciergeError(error);
+      this.logger.warn(`Concierge request failed: ${details.log}`);
       if (!res.headersSent)
-        throw new HttpException('CONCIERGE_UNAVAILABLE', 503);
+        throw new HttpException(details.code, details.status);
       res.end();
     }
   }
