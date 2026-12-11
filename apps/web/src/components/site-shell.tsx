@@ -3,6 +3,7 @@ import { useLiveData, type Hotel } from '@/lib/live-data';
 import { T, useI18n } from '@/components/language-provider';
 import Link from 'next/link';
 import { Icon } from '@/components/icons';
+import ConciergePanel from '@/components/concierge/concierge-panel';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { notify } from '@/lib/toast';
@@ -349,6 +350,7 @@ export default function SiteShell({ children }: { children: ReactNode; }) {
       </div>
     </footer>
     <div className="site-floating-actions">
+      <ConciergePanel />
       <div ref={utilityRef} className="site-utility-dock xl:hidden">
         {utilityOpen && (
           <div className="site-utility-panel" id="site-utility-panel">
