@@ -1,6 +1,7 @@
 'use client';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '@/components/icons';
@@ -24,8 +25,18 @@ type BookingPage = {
   nextCursor: string | null;
 };
 type DirectView = 'chat' | 'rooms' | 'availability' | 'services' | 'hotel' | 'policy' | 'bookings';
-function Bell() {
-  return <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M3 19h18M5 16a7 7 0 0 1 14 0H5ZM12 9V5M10 5h4"/></svg>;
+function ConciergeLogo() {
+  return (
+    <Image
+      src="/images/concierge-logo.webp"
+      alt=""
+      aria-hidden="true"
+      width={48}
+      height={48}
+      className="dgc-logo"
+      unoptimized
+    />
+  );
 }
 export default function ConciergePanel() {
   const { locale } = useI18n();
@@ -221,14 +232,14 @@ export default function ConciergePanel() {
     { view: 'hotel', en: 'Hotel information', vi: 'Thông tin khách sạn', icon: 'mail' },
   ];
   return <>
-  <button ref={launcher} type="button" className="site-floating-button dgc-launcher" aria-label={tr('Open AI concierge', 'Mở trợ lý khách sạn AI')} aria-haspopup="dialog" aria-expanded={open} onClick={show}><Bell /></button>
+  <button ref={launcher} type="button" className="site-floating-button dgc-launcher" aria-label={tr('Open AI concierge', 'Mở trợ lý khách sạn AI')} aria-haspopup="dialog" aria-expanded={open} onClick={show}><ConciergeLogo /></button>
   <dialog ref={dialog} className="dgc-panel" aria-labelledby="dgc-title" onCancel={event => { event.preventDefault(); close(); }} onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) {
     const r = event.currentTarget.getBoundingClientRect();
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom)
       close();
   } }}>
    <header className="dgc-header">
-    <span className="dgc-emblem"><Bell /></span>
+    <span className="dgc-emblem"><ConciergeLogo /></span>
     <div className="dgc-heading"><small>DYLAN GRAND HOTEL</small><h2 id="dgc-title">The Dylan Concierge</h2><span>{tr('AI hotel assistant', 'Trợ lý khách sạn AI')}</span></div>
     <button type="button" aria-label={tr('New conversation', 'Hội thoại mới')} onClick={reset} disabled={busy}><Icon name="plus" size={21}/></button>
     <button type="button" aria-label={tr('Close concierge', 'Đóng trợ lý')} onClick={close}><Icon name="close" size={22}/></button>
